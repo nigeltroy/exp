@@ -61,16 +61,41 @@ jobs:
           echo "udid=$SIM_UDID" >> "$GITHUB_OUTPUT"
 
       - name: Build and test ExpApp on iOS Simulator
+        env:
+          TEST_RUNNER_EXP_SCREENSHOT_DIR: ${{ runner.temp }}/exp-screenshots
         run: |
+          mkdir -p "${{ runner.temp }}/exp-screenshots"
           set -o pipefail
           xcodebuild test \
             -project Exp.xcodeproj \
             -scheme ExpApp \
             -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
+            -derivedDataPath "${{ runner.temp }}/DerivedData" \
             -parallel-testing-enabled NO \
             -maximum-concurrent-test-simulator-destinations 1 \
             -resultBundlePath TestResults.xcresult \
             CODE_SIGNING_ALLOWED=NO
+
+      - name: Capture live iOS Simulator app screenshot
+        run: |
+          APP_PATH="${{ runner.temp }}/DerivedData/Build/Products/Debug-iphonesimulator/ExpApp.app"
+          if [ -d "$APP_PATH" ]; then
+            xcrun simctl boot "${{ steps.sim.outputs.udid }}" || true
+            xcrun simctl bootstatus "${{ steps.sim.outputs.udid }}" -b
+            xcrun simctl install "${{ steps.sim.outputs.udid }}" "$APP_PATH"
+            xcrun simctl launch "${{ steps.sim.outputs.udid }}" com.nigeltroy.exp
+            sleep 4
+            xcrun simctl io "${{ steps.sim.outputs.udid }}" screenshot "${{ runner.temp }}/exp-screenshots/00-live-simulator-launch.png" || true
+          fi
+          ls -la "${{ runner.temp }}/exp-screenshots" || true
+
+      - name: Upload iOS Simulator screenshots artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-simulator-screenshots
+          path: ${{ runner.temp }}/exp-screenshots/*.png
+          if-no-files-found: ignore
 
       - name: Validate iOS Release arm64 build (unsigned PR check)
         run: |
