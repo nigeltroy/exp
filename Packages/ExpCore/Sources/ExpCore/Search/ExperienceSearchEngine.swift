@@ -183,6 +183,26 @@ public struct ExperienceSearchEngine: Sendable {
         return userLocation.distanceMeters(to: location.coordinate)
     }
 
+    private struct IndexedTextFields {
+        let indexed: Set<String>
+        let title: String
+        let brand: String
+        let neighborhood: String
+        let summary: String
+        let keywords: [String]
+        let highlighted: [String]
+
+        init(experience: Experience) {
+            indexed = KeywordNormalizer.indexedTerms(for: experience)
+            title = KeywordNormalizer.normalizePhrase(experience.title)
+            brand = KeywordNormalizer.normalizePhrase(experience.brandOrVenueName ?? "")
+            neighborhood = KeywordNormalizer.normalizePhrase(experience.location?.neighborhood ?? "")
+            summary = KeywordNormalizer.normalizePhrase(experience.summary)
+            keywords = experience.keywords.map { KeywordNormalizer.normalizePhrase($0) }
+            highlighted = experience.highlightedItems.map { KeywordNormalizer.normalizePhrase($0.name) }
+        }
+    }
+
     private func evaluateTextScore(
         for experience: Experience,
         normalizedPhrase: String,
@@ -190,61 +210,45 @@ public struct ExperienceSearchEngine: Sendable {
     ) -> (score: Double, matchedTerms: [String]) {
         guard !queryWords.isEmpty else { return (1.0, []) }
 
-        let indexed = KeywordNormalizer.indexedTerms(for: experience)
-        let titleNorm = KeywordNormalizer.normalizePhrase(experience.title)
-        let brandNorm = KeywordNormalizer.normalizePhrase(experience.brandOrVenueName ?? "")
-        let neighborhoodNorm = KeywordNormalizer.normalizePhrase(experience.location?.neighborhood ?? "")
-        let summaryNorm = KeywordNormalizer.normalizePhrase(experience.summary)
-        let keywordNorms = experience.keywords.map { KeywordNormalizer.normalizePhrase($0) }
-        let highlightedNorms = experience.highlightedItems.map { KeywordNormalizer.normalizePhrase($0.name) }
+        let fields = IndexedTextFields(experience: experience)
+        var score = phraseMatchBonus(normalizedPhrase: normalizedPhrase, fields: fields)
+        var matched: [String] = score > 0 ? [normalizedPhrase] : []
 
-        var score = 0.0
-        var matched: [String] = []
-
-        // Check full-phrase matches first (e.g. "Area A", "Kuro Atelier", "heavyweight boxy")
-        let compactPhrase = KeywordNormalizer.compactForm(normalizedPhrase)
-        if neighborhoodNorm == normalizedPhrase {
-            score += 45
-            matched.append(normalizedPhrase)
-        } else if brandNorm == normalizedPhrase || titleNorm == normalizedPhrase {
-            score += 50
-            matched.append(normalizedPhrase)
-        } else if keywordNorms.contains(normalizedPhrase) || indexed.contains(compactPhrase) {
-            score += 38
-            matched.append(normalizedPhrase)
-        } else if highlightedNorms.contains(where: { $0.contains(normalizedPhrase) }) {
-            score += 36
-            matched.append(normalizedPhrase)
-        }
-
-        // Every word in query must match at least one indexed field/term
         for word in queryWords {
-            let compactWord = KeywordNormalizer.compactForm(word)
-            let wordVariants = Set(KeywordNormalizer.tokenize(word) + [word, compactWord])
-
-            var wordScore = 0.0
-            if wordVariants.contains(where: { indexed.contains($0) }) {
-                wordScore = 26
-            } else if titleNorm.contains(word) || brandNorm.contains(word) {
-                wordScore = 22
-            } else if neighborhoodNorm.contains(word) {
-                wordScore = 24
-            } else if highlightedNorms.contains(where: { $0.contains(word) || KeywordNormalizer.compactForm($0).contains(compactWord) }) {
-                wordScore = 22
-            } else if keywordNorms.contains(where: { $0.contains(word) || KeywordNormalizer.compactForm($0).contains(compactWord) }) {
-                wordScore = 20
-            } else if summaryNorm.contains(word) {
-                wordScore = 10
-            }
-
+            let wordScore = scoreWord(word, fields: fields)
             guard wordScore > 0 else { return (0, []) }
             score += wordScore
             if !matched.contains(word) {
                 matched.append(word)
             }
         }
-
         return (score, matched)
+    }
+
+    private func phraseMatchBonus(normalizedPhrase: String, fields: IndexedTextFields) -> Double {
+        let compactPhrase = KeywordNormalizer.compactForm(normalizedPhrase)
+        if fields.neighborhood == normalizedPhrase { return 45 }
+        if fields.brand == normalizedPhrase || fields.title == normalizedPhrase { return 50 }
+        if fields.keywords.contains(normalizedPhrase) || fields.indexed.contains(compactPhrase) { return 38 }
+        if fields.highlighted.contains(where: { $0.contains(normalizedPhrase) }) { return 36 }
+        return 0
+    }
+
+    private func scoreWord(_ word: String, fields: IndexedTextFields) -> Double {
+        let compactWord = KeywordNormalizer.compactForm(word)
+        let wordVariants = Set(KeywordNormalizer.tokenize(word) + [word, compactWord])
+
+        if wordVariants.contains(where: { fields.indexed.contains($0) }) { return 26 }
+        if fields.title.contains(word) || fields.brand.contains(word) { return 22 }
+        if fields.neighborhood.contains(word) { return 24 }
+        if fields.highlighted.contains(where: { matchesField($0, word: word, compactWord: compactWord) }) { return 22 }
+        if fields.keywords.contains(where: { matchesField($0, word: word, compactWord: compactWord) }) { return 20 }
+        if fields.summary.contains(word) { return 10 }
+        return 0
+    }
+
+    private func matchesField(_ field: String, word: String, compactWord: String) -> Bool {
+        field.contains(word) || KeywordNormalizer.compactForm(field).contains(compactWord)
     }
 
     private func contextBoost(
