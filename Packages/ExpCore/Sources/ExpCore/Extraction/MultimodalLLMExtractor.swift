@@ -342,24 +342,29 @@ public struct MultimodalLLMExtractor: ExperienceExtractor {
 }
 
 private struct GeminiEnvelope: Decodable {
-    struct Candidate: Decodable {
-        struct Content: Decodable {
-            struct Part: Decodable {
-                var text: String?
-            }
-            var parts: [Part]
-        }
-        var content: Content
-    }
-    var candidates: [Candidate]
+    var candidates: [GeminiCandidate]
+}
+
+private struct GeminiCandidate: Decodable {
+    var content: GeminiContent
+}
+
+private struct GeminiContent: Decodable {
+    var parts: [GeminiPart]
+}
+
+private struct GeminiPart: Decodable {
+    var text: String?
 }
 
 private struct OpenAIEnvelope: Decodable {
-    struct Choice: Decodable {
-        struct Message: Decodable {
-            var content: String?
-        }
-        var message: Message
-    }
-    var choices: [Choice]
+    var choices: [OpenAIChoice]
+}
+
+private struct OpenAIChoice: Decodable {
+    var message: OpenAIMessage
+}
+
+private struct OpenAIMessage: Decodable {
+    var content: String?
 }
