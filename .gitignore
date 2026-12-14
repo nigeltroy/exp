@@ -1,0 +1,19 @@
+# Xcode & Swift
+.DS_Store
+*.xcuserstate
+*.xcodeproj/
+*.xcworkspace/
+DerivedData/
+build/
+.build/
+.swiftpm/
+*.xcarchive
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+# Secrets / Local Config
+*.p12
+*.mobileprovision
+ExportOptions.plist
+.env

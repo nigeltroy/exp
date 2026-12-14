@@ -1,0 +1,49 @@
+included:
+  - ExpApp
+  - Packages/ExpCore/Sources
+  - Packages/ExpCore/Tests
+
+excluded:
+  - .build
+  - DerivedData
+  - Packages/ExpCore/.build
+
+disabled_rules:
+  - trailing_comma
+  - todo
+
+opt_in_rules:
+  - empty_count
+  - explicit_init
+  - first_where
+  - modifier_order
+  - redundant_nil_coalescing
+  - sorted_first_last
+
+line_length:
+  warning: 140
+  error: 180
+  ignores_comments: true
+  ignores_urls: true
+
+type_body_length:
+  warning: 350
+  error: 500
+
+file_length:
+  warning: 500
+  error: 750
+
+function_body_length:
+  warning: 70
+  error: 110
+
+identifier_name:
+  min_length:
+    warning: 2
+  excluded:
+    - id
+    - x
+    - y
+    - i
+    - j
