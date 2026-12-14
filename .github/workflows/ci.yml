@@ -13,7 +13,7 @@ concurrency:
 jobs:
   build-and-test:
     name: Lint, Test & Build iOS
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 25
 
     steps:
@@ -67,6 +67,8 @@ jobs:
             -project Exp.xcodeproj \
             -scheme ExpApp \
             -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
+            -parallel-testing-enabled NO \
+            -maximum-concurrent-test-simulator-destinations 1 \
             -resultBundlePath TestResults.xcresult \
             CODE_SIGNING_ALLOWED=NO
 
