@@ -76,18 +76,9 @@ jobs:
             -resultBundlePath TestResults.xcresult \
             CODE_SIGNING_ALLOWED=NO
 
-      - name: Capture live iOS Simulator app screenshot
-        run: |
-          APP_PATH="${{ runner.temp }}/DerivedData/Build/Products/Debug-iphonesimulator/ExpApp.app"
-          if [ -d "$APP_PATH" ]; then
-            xcrun simctl boot "${{ steps.sim.outputs.udid }}" || true
-            xcrun simctl bootstatus "${{ steps.sim.outputs.udid }}" -b
-            xcrun simctl install "${{ steps.sim.outputs.udid }}" "$APP_PATH"
-            xcrun simctl launch "${{ steps.sim.outputs.udid }}" com.nigeltroy.exp
-            sleep 4
-            xcrun simctl io "${{ steps.sim.outputs.udid }}" screenshot "${{ runner.temp }}/exp-screenshots/00-live-simulator-launch.png" || true
-          fi
-          ls -la "${{ runner.temp }}/exp-screenshots" || true
+      - name: List captured iOS Simulator screenshots
+        if: always()
+        run: ls -la "${{ runner.temp }}/exp-screenshots" || true
 
       - name: Upload iOS Simulator screenshots artifact
         if: always()
