@@ -1,0 +1,93 @@
+name: Exp
+options:
+  bundleIdPrefix: com.nigeltroy
+  deploymentTarget:
+    iOS: "18.0"
+  createIntermediateGroups: true
+  defaultConfig: Debug
+
+packages:
+  ExpCore:
+    path: Packages/ExpCore
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    IPHONEOS_DEPLOYMENT_TARGET: "18.0"
+    ENABLE_USER_SCRIPT_SANDBOXING: "YES"
+    ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+
+targets:
+  ExpApp:
+    type: application
+    platform: iOS
+    sources:
+      - path: ExpApp/Sources
+    resources:
+      - path: ExpApp/Resources/Assets.xcassets
+    info:
+      path: ExpApp/Resources/Info.plist
+      properties:
+        CFBundleDevelopmentRegion: $(DEVELOPMENT_LANGUAGE)
+        CFBundleDisplayName: exp
+        CFBundleExecutable: $(EXECUTABLE_NAME)
+        CFBundleIdentifier: $(PRODUCT_BUNDLE_IDENTIFIER)
+        CFBundleInfoDictionaryVersion: "6.0"
+        CFBundleName: $(PRODUCT_NAME)
+        CFBundlePackageType: APPL
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSRequiresIPhoneOS: true
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        NSPhotoLibraryUsageDescription: "exp reads photos and screenshots you enable in Settings to discover places, brands, and events for your personal map."
+        NSLocationWhenInUseUsageDescription: "exp uses your location to show nearby saved experiences on the map and calculate distances."
+        NSLocationAlwaysAndWhenInUseUsageDescription: "exp uses geofencing to remind you when you are near a saved experience you wanted to visit."
+        NSCalendarsFullAccessUsageDescription: "exp reads your schedule to recommend experiences that fit your day and lets you add experiences directly to your calendar."
+    dependencies:
+      - package: ExpCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.nigeltroy.exp
+        PRODUCT_NAME: ExpApp
+        PRODUCT_MODULE_NAME: ExpApp
+        GENERATE_INFOPLIST_FILE: "NO"
+        CODE_SIGN_STYLE: Automatic
+        SWIFT_EMIT_LOC_STRINGS: "YES"
+
+  ExpAppTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: ExpApp/Tests/ExpAppTests
+    dependencies:
+      - target: ExpApp
+      - package: ExpCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.nigeltroy.exp.tests
+        GENERATE_INFOPLIST_FILE: "YES"
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/ExpApp.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/ExpApp"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+
+schemes:
+  ExpApp:
+    build:
+      targets:
+        ExpApp: all
+        ExpAppTests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      gatherCoverageData: true
+      targets:
+        - ExpAppTests
+    archive:
+      config: Release
