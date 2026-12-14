@@ -40,8 +40,14 @@ public enum KeywordNormalizer: Sendable {
             if word.contains("-") {
                 let joined = word.replacingOccurrences(of: "-", with: "")
                 appendUnique(joined)
+                if let singularJoined = singularize(joined) {
+                    appendUnique(singularJoined)
+                }
                 for part in word.split(separator: "-").map(String.init) {
                     appendUnique(part)
+                    if let singularPart = singularize(part) {
+                        appendUnique(singularPart)
+                    }
                 }
             }
             if let singular = singularize(word) {
