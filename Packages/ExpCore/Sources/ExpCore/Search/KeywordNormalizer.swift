@@ -64,7 +64,7 @@ public enum KeywordNormalizer: Sendable {
 
     public static func indexedTerms(for experience: Experience) -> Set<String> {
         var terms: Set<String> = []
-        let sources: [String] = [
+        var sources: [String] = [
             experience.title,
             experience.brandOrVenueName ?? "",
             experience.category.rawValue,
@@ -72,8 +72,13 @@ public enum KeywordNormalizer: Sendable {
             experience.location?.neighborhood ?? "",
             experience.location?.city ?? "",
             experience.location?.address ?? "",
-        ] + experience.keywords + experience.highlightedItems.flatMap { item in
-            [item.name, item.detail ?? ""]
+        ]
+        sources.append(contentsOf: experience.keywords)
+        for item in experience.highlightedItems {
+            sources.append(item.name)
+            if let detail = item.detail {
+                sources.append(detail)
+            }
         }
 
         for source in sources {
