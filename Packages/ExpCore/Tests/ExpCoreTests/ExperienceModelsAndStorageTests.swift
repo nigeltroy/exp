@@ -45,7 +45,8 @@ final class ExperienceModelsAndStorageTests: XCTestCase {
 
         let all = try await repo.fetchAll()
         XCTAssertEqual(all.count, 2)
-        XCTAssertTrue(try await repo.containsExternalAssetID("mock-photo-furniture-001"))
+        let hasFurnitureAsset = try await repo.containsExternalAssetID("mock-photo-furniture-001")
+        XCTAssertTrue(hasFurnitureAsset)
 
         let fetchedBrand = try await repo.fetchByExternalAssetID("mock-screenshot-ig-002")
         XCTAssertEqual(fetchedBrand?.brandOrVenueName, "Kuro Atelier")
@@ -59,15 +60,18 @@ final class ExperienceModelsAndStorageTests: XCTestCase {
 
         let afterDedup = try await repo.fetchAll()
         XCTAssertEqual(afterDedup.count, 2)
-        XCTAssertEqual(try await repo.fetch(id: reExtracted.id)?.summary, "Updated description from newer extraction")
+        let fetchedReExtracted = try await repo.fetch(id: reExtracted.id)
+        XCTAssertEqual(fetchedReExtracted?.summary, "Updated description from newer extraction")
 
         // Status transition
         try await repo.updateStatus(id: brand.id, status: .completed, updatedAt: now.addingTimeInterval(60))
-        XCTAssertEqual(try await repo.fetch(id: brand.id)?.status, .completed)
+        let updatedBrand = try await repo.fetch(id: brand.id)
+        XCTAssertEqual(updatedBrand?.status, .completed)
 
         // Delete
         try await repo.delete(id: brand.id)
-        XCTAssertNil(try await repo.fetch(id: brand.id))
+        let deletedBrand = try await repo.fetch(id: brand.id)
+        XCTAssertNil(deletedBrand)
     }
 
     func testNextUpcomingOccurrenceSelection() {

@@ -28,9 +28,11 @@ final class SwiftDataExperienceRepositoryTests: XCTestCase {
         XCTAssertEqual(loadedByAsset?.highlightedItems.first?.name, "Heavyweight Boxy T-Shirt")
 
         try await repository.updateStatus(id: furniture.id, status: .scheduled, updatedAt: now.addingTimeInterval(300))
-        XCTAssertEqual(try await repository.fetch(id: furniture.id)?.status, .scheduled)
+        let scheduledFurniture = try await repository.fetch(id: furniture.id)
+        XCTAssertEqual(scheduledFurniture?.status, .scheduled)
 
         try await repository.delete(id: brand.id)
-        XCTAssertEqual(try await repository.fetchAll().count, 1)
+        let remaining = try await repository.fetchAll()
+        XCTAssertEqual(remaining.count, 1)
     }
 }
