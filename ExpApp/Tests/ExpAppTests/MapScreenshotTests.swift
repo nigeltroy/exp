@@ -26,7 +26,7 @@ final class MapScreenshotTests: XCTestCase {
             mapView,
             named: "01-map-home-light",
             interfaceStyle: .light,
-            settleSeconds: 1.0,
+            settleSeconds: 1.4,
             testCase: self
         )
 
@@ -34,7 +34,7 @@ final class MapScreenshotTests: XCTestCase {
             mapView,
             named: "02-map-home-dark",
             interfaceStyle: .dark,
-            settleSeconds: 0.8,
+            settleSeconds: 1.2,
             testCase: self
         )
 
@@ -46,7 +46,7 @@ final class MapScreenshotTests: XCTestCase {
             mapView,
             named: "03-map-search-furniture",
             interfaceStyle: .light,
-            settleSeconds: 0.8,
+            settleSeconds: 1.4,
             testCase: self
         )
 

@@ -69,7 +69,7 @@ struct ExperienceMapView: View {
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.secondary)
 
-            TextField("Search furniture, Area A, tshirt, brand…", text: $viewModel.searchText)
+            TextField("Search places, brands, areas…", text: $viewModel.searchText)
                 .font(.subheadline)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
@@ -284,7 +284,7 @@ struct ExperienceMapView: View {
         case .all: return "\(count) Saved \(noun)"
         case .nearby: return "\(count) Nearby on Map"
         case .upcoming: return "\(count) Upcoming \(noun)"
-        case .online: return "\(count) Online Finds"
+        case .online: return "\(count) Online \(count == 1 ? "Find" : "Finds")"
         }
     }
 

@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Centralized visual tokens, category colors, and reusable pills inspired by Corner Maps & Apple Maps.
 enum ExpTheme {
-    static let brandAccent = Color("AccentColor")
+    static let brandAccent = Color(red: 0.98, green: 0.35, blue: 0.21)
     static let statusOpen = Color(red: 0.09, green: 0.64, blue: 0.29)
     static let statusClosed = Color(red: 0.86, green: 0.15, blue: 0.15)
     static let badgeUpcoming = Color(red: 0.49, green: 0.23, blue: 0.93)

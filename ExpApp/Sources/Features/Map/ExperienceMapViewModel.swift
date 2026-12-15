@@ -116,12 +116,12 @@ final class ExperienceMapViewModel {
     }
 
     func focus(on coordinate: GeoCoordinate) {
-        // Offset center slightly south so the selected marker sits cleanly above the bottom sheet.
+        // Offset center south so the selected marker sits in the open viewport above the bottom sheet.
+        let span = MKCoordinateSpan(latitudeDelta: 0.016, longitudeDelta: 0.016)
         let center = CLLocationCoordinate2D(
-            latitude: coordinate.latitude - 0.0022,
+            latitude: coordinate.latitude - 0.0036,
             longitude: coordinate.longitude
         )
-        let span = MKCoordinateSpan(latitudeDelta: 0.012, longitudeDelta: 0.012)
         cameraPosition = .region(MKCoordinateRegion(center: center, span: span))
     }
 
@@ -141,10 +141,10 @@ final class ExperienceMapViewModel {
         let minLon = coords.map(\.longitude).min() ?? 0
         let maxLon = coords.map(\.longitude).max() ?? 0
 
-        let latDelta = max(0.018, (maxLat - minLat) * 1.65)
-        let lonDelta = max(0.018, (maxLon - minLon) * 1.55)
+        let latDelta = max(0.036, (maxLat - minLat) * 2.8)
+        let lonDelta = max(0.032, (maxLon - minLon) * 2.2)
         let center = CLLocationCoordinate2D(
-            latitude: (minLat + maxLat) / 2.0 - latDelta * 0.14,
+            latitude: (minLat + maxLat) / 2.0 - latDelta * 0.16,
             longitude: (minLon + maxLon) / 2.0
         )
         cameraPosition = .region(
