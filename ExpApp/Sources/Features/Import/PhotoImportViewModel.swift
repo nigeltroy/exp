@@ -80,29 +80,31 @@ final class PhotoImportViewModel {
         }
     }
 
-    func updatePreview(
-        id: UUID,
-        title: String,
-        category: ExperienceCategory,
-        neighborhood: String,
-        hoursSummary: String,
-        keywordsCSV: String
-    ) {
+    struct PreviewEdit: Sendable {
+        var title: String
+        var category: ExperienceCategory
+        var neighborhood: String
+        var hoursSummary: String
+        var keywordsCSV: String
+    }
+
+    func updatePreview(id: UUID, edit: PreviewEdit) {
         guard let idx = pendingPreviews.firstIndex(where: { $0.id == id }) else { return }
         var draft = pendingPreviews[idx]
-        draft.title = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        draft.category = category
-        let trimmedNeighborhood = neighborhood.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmedNeighborhood.isEmpty {
-            if draft.location != nil {
-                draft.location?.neighborhood = trimmedNeighborhood
-            }
+        draft.title = edit.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        draft.category = edit.category
+        let trimmedNeighborhood = edit.neighborhood.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedNeighborhood.isEmpty, draft.location != nil {
+            draft.location?.neighborhood = trimmedNeighborhood
         }
-        let trimmedHours = hoursSummary.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedHours = edit.hoursSummary.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmedHours.isEmpty {
-            draft.openingHours = OpeningHours(weeklyIntervals: draft.openingHours?.weeklyIntervals ?? [], summaryText: trimmedHours)
+            draft.openingHours = OpeningHours(
+                weeklyIntervals: draft.openingHours?.weeklyIntervals ?? [],
+                summaryText: trimmedHours
+            )
         }
-        let parsedKeywords = keywordsCSV
+        let parsedKeywords = edit.keywordsCSV
             .split(separator: ",")
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
             .filter { !$0.isEmpty }

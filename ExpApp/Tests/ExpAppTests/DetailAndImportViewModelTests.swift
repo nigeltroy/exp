@@ -42,11 +42,13 @@ final class DetailAndImportViewModelTests: XCTestCase {
 
         importVM.updatePreview(
             id: furniturePreview.id,
-            title: "Nordic Oak Furniture",
-            category: .shopping,
-            neighborhood: "Area A",
-            hoursSummary: "Tue-Sun 10:00 AM - 7:00 PM",
-            keywordsCSV: "furniture, area a, oak, decor"
+            edit: PhotoImportViewModel.PreviewEdit(
+                title: "Nordic Oak Furniture",
+                category: .shopping,
+                neighborhood: "Area A",
+                hoursSummary: "Tue-Sun 10:00 AM - 7:00 PM",
+                keywordsCSV: "furniture, area a, oak, decor"
+            )
         )
 
         let saved = await importVM.commitPreview(id: furniturePreview.id)

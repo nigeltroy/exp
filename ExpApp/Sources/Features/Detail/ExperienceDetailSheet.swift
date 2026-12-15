@@ -242,8 +242,10 @@ struct ExperienceDetailSheet: View {
         .padding(14)
         .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
+}
 
-    private var highlightedItemsSection: some View {
+private extension ExperienceDetailSheet {
+    var highlightedItemsSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Highlighted Items")
                 .font(.headline)
@@ -284,7 +286,7 @@ struct ExperienceDetailSheet: View {
         }
     }
 
-    private var occurrencesSection: some View {
+    var occurrencesSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Potential Dates & Events")
                 .font(.headline)
@@ -318,7 +320,7 @@ struct ExperienceDetailSheet: View {
         }
     }
 
-    private var detailsSection: some View {
+    var detailsSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Details")
                 .font(.headline)
@@ -346,7 +348,7 @@ struct ExperienceDetailSheet: View {
         }
     }
 
-    private var keywordsSection: some View {
+    var keywordsSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Searchable Keywords")
                 .font(.headline)
@@ -371,7 +373,7 @@ struct ExperienceDetailSheet: View {
         }
     }
 
-    private var provenanceFooter: some View {
+    var provenanceFooter: some View {
         VStack(alignment: .leading, spacing: 4) {
             Label(
                 "Captured via \(experience.provenance.sourceType.displayName)",
@@ -390,7 +392,7 @@ struct ExperienceDetailSheet: View {
         .padding(.top, 4)
     }
 
-    private func scheduleNow() async {
+    func scheduleNow() async {
         isScheduling = true
         defer { isScheduling = false }
         do {
@@ -408,7 +410,7 @@ struct ExperienceDetailSheet: View {
         }
     }
 
-    private func openDirectionsInAppleMaps() {
+    func openDirectionsInAppleMaps() {
         guard let coord = experience.location?.coordinate else { return }
         let placemark = MKPlacemark(coordinate: CLLocationCoordinate2D(latitude: coord.latitude, longitude: coord.longitude))
         let mapItem = MKMapItem(placemark: placemark)

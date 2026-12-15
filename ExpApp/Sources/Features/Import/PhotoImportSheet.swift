@@ -46,15 +46,8 @@ struct PhotoImportSheet: View {
                         ForEach(viewModel.pendingPreviews) { preview in
                             ExtractionPreviewCard(
                                 experience: preview,
-                                onSave: { title, category, neighborhood, hours, keywordsCSV in
-                                    viewModel.updatePreview(
-                                        id: preview.id,
-                                        title: title,
-                                        category: category,
-                                        neighborhood: neighborhood,
-                                        hoursSummary: hours,
-                                        keywordsCSV: keywordsCSV
-                                    )
+                                onSave: { edit in
+                                    viewModel.updatePreview(id: preview.id, edit: edit)
                                     Task {
                                         if let saved = await viewModel.commitPreview(id: preview.id) {
                                             saveHapticCount += 1
@@ -134,7 +127,7 @@ struct PhotoImportSheet: View {
 
 private struct ExtractionPreviewCard: View {
     let experience: Experience
-    let onSave: (String, ExperienceCategory, String, String, String) -> Void
+    let onSave: (PhotoImportViewModel.PreviewEdit) -> Void
     let onDiscard: () -> Void
 
     @State private var title: String
@@ -145,7 +138,7 @@ private struct ExtractionPreviewCard: View {
 
     init(
         experience: Experience,
-        onSave: @escaping (String, ExperienceCategory, String, String, String) -> Void,
+        onSave: @escaping (PhotoImportViewModel.PreviewEdit) -> Void,
         onDiscard: @escaping () -> Void
     ) {
         self.experience = experience
@@ -203,7 +196,15 @@ private struct ExtractionPreviewCard: View {
                     .buttonStyle(.bordered)
 
                 Button {
-                    onSave(title, category, neighborhood, hoursSummary, keywordsCSV)
+                    onSave(
+                        PhotoImportViewModel.PreviewEdit(
+                            title: title,
+                            category: category,
+                            neighborhood: neighborhood,
+                            hoursSummary: hoursSummary,
+                            keywordsCSV: keywordsCSV
+                        )
+                    )
                 } label: {
                     Text("Save to Map")
                         .font(.subheadline.weight(.semibold))
