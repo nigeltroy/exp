@@ -23,6 +23,26 @@ struct PhotoAccessSheet: View {
                             .buttonStyle(.plain)
                             .accessibilityIdentifier("photoAccess.\(option.rawValue)")
                             .accessibilityAddTraits(current == option ? .isSelected : [])
+                        if option == .selected && showsChangeSelection {
+                            Divider().padding(.leading, 52)
+                            Button { permissions.presentLimitedLibraryPicker() } label: {
+                                HStack {
+                                    Text("Change selected photos")
+                                        .font(.body(15, weight: .medium, relativeTo: .subheadline))
+                                        .foregroundStyle(Color.cobalt)
+                                    Spacer()
+                                    Image(systemName: "chevron.right")
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .foregroundStyle(Color.muted)
+                                }
+                                .padding(.leading, 52)
+                                .padding(.trailing, 12)
+                                .frame(minHeight: 44)
+                                .contentShape(.rect)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("photoAccess.changeSelection")
+                        }
                         if option != PhotoChoice.allCases.last {
                             Divider().padding(.leading, 52)
                         }
@@ -73,6 +93,9 @@ struct PhotoAccessSheet: View {
 
     private var current: PhotoChoice { choice ?? effective }
 
+    /// "Change selected photos" shows under the Selected row only while iOS has exp. on Limited.
+    private var showsChangeSelection: Bool { current == .selected && permissions.photos == .limited }
+
     /// What iOS still has to change for the choice to take effect.
     private var note: String? {
         switch (current, permissions.photos) {
@@ -108,10 +131,8 @@ struct PhotoAccessSheet: View {
             }
             preferences.photosEnabled = true
             if permissions.photos.canScan { scanner.start() }
-            if option == .selected && permissions.photos == .limited {
-                // Already limited: let them change which photos.
-                permissions.presentLimitedLibraryPicker()
-            }
+            // The limited-library picker only opens from the explicit "Change selected photos" row,
+            // never because a row was tapped.
         }
     }
 

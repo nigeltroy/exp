@@ -62,7 +62,7 @@ nonisolated enum CalendarAccess: Equatable, Sendable {
 /// Nothing here is called at launch: each request runs only from its onboarding step or from Settings.
 @Observable
 final class PermissionCenter {
-    private(set) var photos = PhotoAccess(PHPhotoLibrary.authorizationStatus(for: .readWrite))
+    private(set) var photos = PermissionCenter.currentPhotoAccess()
     private(set) var calendar = CalendarAccess(EKEventStore.authorizationStatus(for: .event))
     private(set) var notifications: NotificationAccess = .notDetermined
 
@@ -72,7 +72,7 @@ final class PermissionCenter {
 
     /// Re-reads every status. Call when the app becomes active (the user may have changed them in iOS Settings).
     func refresh() async {
-        photos = PhotoAccess(PHPhotoLibrary.authorizationStatus(for: .readWrite))
+        photos = Self.currentPhotoAccess()
         calendar = CalendarAccess(EKEventStore.authorizationStatus(for: .event))
         refreshCalendarSources()
         let settings = await UNUserNotificationCenter.current().notificationSettings()
@@ -122,10 +122,39 @@ final class PermissionCenter {
     }
 
     /// The system limited-library picker, for users on "Selected photos".
+    /// Opens only from an explicit tap ("Change selected photos"), never on its own.
     func presentLimitedLibraryPicker() {
         guard let controller = UIApplication.shared.topViewController else { return }
+        #if DEBUG
+        // UI tests can't put the Simulator on Limited access, so a stand-in alert shows where the picker would.
+        if Self.uitestPhotoAccess != nil {
+            let alert = UIAlertController(title: "uitest.limitedPicker", message: nil, preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "Close", style: .cancel))
+            controller.present(alert, animated: false)
+            return
+        }
+        #endif
         PHPhotoLibrary.shared().presentLimitedLibraryPicker(from: controller)
     }
+
+    /// iOS's photo access, or in debug builds the level named by `-uitest.photoAccess limited|full|none`.
+    private static func currentPhotoAccess() -> PhotoAccess {
+        #if DEBUG
+        if let forced = uitestPhotoAccess { return forced }
+        #endif
+        return PhotoAccess(PHPhotoLibrary.authorizationStatus(for: .readWrite))
+    }
+
+    #if DEBUG
+    private static var uitestPhotoAccess: PhotoAccess? {
+        switch UserDefaults.standard.string(forKey: "uitest.photoAccess") {
+        case "limited": .limited
+        case "full": .full
+        case "none": PhotoAccess.none
+        default: nil
+        }
+    }
+    #endif
 }
 
 extension UIApplication {

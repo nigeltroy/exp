@@ -30,7 +30,7 @@ struct DoneStep: View {
 
                     switch permissions.photos {
                     case .full: FullScanCard()
-                    case .limited: LimitedScanCard()
+                    case .limited: EmptyView()
                     case .none, .notDetermined: ShareHintCard()
                     }
                 }
@@ -49,8 +49,7 @@ struct DoneStep: View {
 
     private var lede: String {
         switch permissions.photos {
-        case .full: "Your experiences will pop up on the map as exp. works through your photos. You can keep using your phone."
-        case .limited: "exp. is reading the photos you chose. New ones only come in when you add them."
+        case .full, .limited: "Your experiences will pop up on the map as exp. works through your photos. You can keep using your phone."
         case .none, .notDetermined: "Your map starts empty. Share a photo or post into exp. and it shows up here."
         }
     }
@@ -108,24 +107,6 @@ private struct FullScanCard: View {
                 }
                 .animation(.smooth, value: experiences.count)
             }
-        }
-    }
-}
-
-/// "Reading the 12 photos you picked" with the real count.
-private struct LimitedScanCard: View {
-    @Environment(PhotoScanner.self) private var scanner
-    @State private var count = PhotoScanner.availableCount()
-
-    var body: some View {
-        WhiteCard(spacing: 10) {
-            Text(count == 1 ? "Reading the photo you picked" : "Reading the \(count) photos you picked")
-                .font(.cardTitle)
-            ProgressBar(value: scanner.progress)
-            Text("exp. only sees these. Add more any time from Settings, or share a photo into exp.")
-                .font(.bodySmall)
-                .lineSpacing(3)
-                .foregroundStyle(Color.slate)
         }
     }
 }

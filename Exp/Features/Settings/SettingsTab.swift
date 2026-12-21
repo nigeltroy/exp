@@ -174,7 +174,7 @@ struct SettingsTab: View {
         }
     }
 
-    /// Access level under the Photos title; on "Selected photos" a tap there offers to pick more.
+    /// Access level under the Photos title.
     private var photoAccessSubtitle: String? {
         switch permissions.photos {
         case .notDetermined: nil

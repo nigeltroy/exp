@@ -69,7 +69,7 @@ struct SourcesStep: View {
     private var photoSubtitle: String {
         if permissions.photos.canScan && !preferences.photosEnabled { return "Off. Tap to choose selected photos or full access." }
         return switch permissions.photos {
-        case .limited: "Only the photos you picked. Add more any time."
+        case .limited: "Only the photos you picked."
         case .none: "No access. You can still share photos into exp."
         default: "Snaps and screenshots, newest first."
         }
