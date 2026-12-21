@@ -3,6 +3,7 @@ import UserNotifications
 import Observation
 import SwiftData
 import UIKit
+import CoreLocation
 
 /// App-wide services, created once and shared through the environment.
 @Observable

@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import CoreLocation
 
 extension View {
     /// Injects the app's services the same way for the app and for previews.
