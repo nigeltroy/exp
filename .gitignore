@@ -1,8 +1,7 @@
-# Xcode & Swift
+# Xcode
 .DS_Store
+xcuserdata/
 *.xcuserstate
-*.xcodeproj/
-*.xcworkspace/
 DerivedData/
 build/
 .build/
@@ -12,8 +11,9 @@ build/
 *.dSYM.zip
 *.dSYM
 
-# Secrets / Local Config
+# Secrets / local config
 *.p12
 *.mobileprovision
 ExportOptions.plist
 .env
+.env.*

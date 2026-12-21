@@ -8,6 +8,6 @@ Closes #
 -
 
 ## Verification
-- [ ] Unit tests pass (`ExpCoreTests` / `ExpAppTests` with mock sources)
-- [ ] SwiftLint passes with zero errors
+- [ ] Unit and UI tests pass (`scripts/check.sh`)
+- [ ] Screenshots of the changed screens checked
 - [ ] GitHub Actions macOS Xcode CI passes

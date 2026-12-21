@@ -1,20 +1,39 @@
-# exp
+# exp.
 
-**`exp`** is a native iOS life experiences recommendation engine. Capture fleeting moments of inspiration — passing a closed storefront on a walk, screenshotting a clothing brand on Instagram, or saving upcoming events — and let `exp` extract structured details into one unified map-first database that surfaces the right experience when you're nearby, planning your day, or searching by keyword.
+Native SwiftUI iPhone app that turns the photos, screenshots and links you save into a map of experiences to try. iPhone only, iOS 26 minimum, no account, no backend.
 
-## Documentation (Obsidian-Ready)
-All project notes, UX research, architecture specs, and CI/signing guides live under [`docs/`](docs/):
-- [Product Vision & Bottom-Up Roadmap](docs/00-Vision-and-Roadmap.md)
-- [Deep iOS Map UX Research & Design System](docs/01-UX-Research-and-Design-System.md)
-- [Bottom-Up Architecture & Data Model](docs/02-Architecture-and-Data-Model.md)
-- [CI/CD Pipeline & iOS Code Signing](docs/03-CI-CD-and-Signing.md)
+## Open and run
 
-## Quick Start (macOS + Xcode)
+1. Open `Exp.xcodeproj` in Xcode 26 or later.
+2. Signing: select the **Exp** target › Signing & Capabilities and pick your team, then do the same for **ShareExtension**. The project is set to team `HLB952ZK4J`.
+3. Bundle IDs are `com.nigeltroy.exp` and `com.nigeltroy.exp.share`, sharing the App Group `group.com.nigeltroy.exp`. If you change them, also change the App Group in both entitlements files (`Config/`) and `Shared/ShareInbox.swift`, and the background task IDs in `Config/Exp-Info.plist` and `Exp/Services/Scanning/BackgroundScan.swift`.
+4. Pick the **Exp** scheme and run on a simulator or device.
+
+## Tests
+
 ```bash
-brew install xcodegen swiftlint
-xcodegen generate
-open Exp.xcodeproj
+scripts/check.sh "iPhone 18 Pro"
 ```
 
-## Development Workflow
-Every feature is tracked as a granular [GitHub Issue](https://github.com/nigeltroy/exp/issues) and delivered bottom-up via a single Pull Request verified by macOS Xcode CI before merging to `main`.
+This runs the unit tests (`ExpTests`) and UI tests (`ExpUITests`) one after another on a simulator, then exports the screenshots the UI tests take to `build/check/screenshots`. In Xcode, Product › Test runs the same tests.
+
+Debug builds accept launch arguments for UI tests: `-onboarding.completed YES` skips onboarding, `-uitest.onboardingStep N` opens onboarding at step N, `-uitest.seedExperiences YES` seeds known experiences, `-uitest.notificationsGranted YES` fakes notification permission, and `-uitest.photoAccess limited|full|none` fakes the Photos access level.
+
+CI (`.github/workflows/ci.yml`) builds and runs the same tests on every pull request and on every push to `main`.
+
+## Layout
+
+| Folder | What's in it |
+| --- | --- |
+| `Exp/App` | Entry point, `AppModel`, `Preferences`, root view and tab bar |
+| `Exp/DesignSystem` | Colour tokens, type styles, buttons, tiles, chips, app icons |
+| `Exp/Features` | Onboarding, Map, To-do, Search, Settings, Experience detail |
+| `Exp/Models` | SwiftData models |
+| `Exp/Services` | Permissions, photo scanner, extraction, Keychain, digests, nearby monitor, background tasks |
+| `Shared`, `ShareExtension` | The share extension and the App Group queue it writes to |
+| `Config` | Info.plists and entitlements |
+| `ExpTests`, `ExpUITests` | Unit tests, and UI tests that check layout and take screenshots |
+
+The project uses folder-synchronised groups, so new files in these folders join their target automatically.
+
+More detail, including design decisions and the history of each feedback round, is in [docs/ios-app-notes.md](docs/ios-app-notes.md). The product vision is in [docs/00-Vision-and-Roadmap.md](docs/00-Vision-and-Roadmap.md).

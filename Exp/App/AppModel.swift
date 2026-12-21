@@ -1,0 +1,229 @@
+import Foundation
+import UserNotifications
+import Observation
+import SwiftData
+import UIKit
+
+/// App-wide services, created once and shared through the environment.
+@Observable
+final class AppModel {
+    let preferences: Preferences
+    let permissions: PermissionCenter
+    let location: LocationService
+    let scanner: PhotoScanner
+    let container: ModelContainer
+
+    @ObservationIgnored let pipeline: ExperiencePipeline
+    @ObservationIgnored let nearby = NearbyMonitor()
+    @ObservationIgnored private var isImportingShares = false
+
+    /// Shared items waiting to be read (shown on the Map card while > 0).
+    private(set) var importingCount = 0
+
+    init(container: ModelContainer, preferences: Preferences = Preferences()) {
+        self.container = container
+        self.preferences = preferences
+        self.permissions = PermissionCenter()
+        self.location = LocationService()
+        self.scanner = PhotoScanner()
+        self.pipeline = ExperiencePipeline(preferences: preferences)
+
+        scanner.configure(container: container, pipeline: pipeline) { [weak location] in location?.lastLocation }
+        scanner.isEnabled = { [weak preferences] in preferences?.photosEnabled ?? true }
+        scanner.homeLocation = { [weak preferences] in preferences?.homeLocation?.location }
+        nearby.onFirstNudgeDue = { [weak self] in self?.askForAlwaysIfDue() }
+    }
+
+    /// Launch work that never shows a permission prompt.
+    func bootstrap() async {
+        #if DEBUG
+        if UserDefaults.standard.bool(forKey: "uitest.seedExperiences") { seedForUITests() }
+        #endif
+        await permissions.refresh()
+        await nearby.start()
+        if preferences.hasCompletedOnboarding {
+            scanner.start()
+            location.startUpdating()
+        }
+        await importSharedItems()
+        await refreshPlans()
+        BackgroundWork.scheduleRefresh()
+    }
+
+    func sceneDidBecomeActive() async {
+        await permissions.refresh()
+        if preferences.hasCompletedOnboarding { scanner.start() }
+        await importSharedItems()
+        await refreshPlans()
+    }
+
+    func sceneDidEnterBackground() {
+        if scanner.isScanning || scanner.phase == .idle { BackgroundWork.scheduleScan() }
+    }
+
+    /// Ends onboarding and lands on the Map tab.
+    func completeOnboarding() {
+        preferences.hasCompletedOnboarding = true
+        scanner.start()
+        location.startUpdating()
+        Task { await refreshPlans() }
+    }
+
+    // MARK: Developer reset
+
+    /// Developer builds only: puts exp. back to a fresh install, so the next screen is onboarding.
+    /// Deletes saved experiences and scan progress, API keys, scheduled digests and watched regions,
+    /// and every preference. iOS permissions can't be reset by an app; they stay as they are.
+    func resetForDevelopment() async {
+        await scanner.cancel()
+        let context = container.mainContext
+        try? context.delete(model: Experience.self)
+        try? context.delete(model: ScannedPhoto.self)
+        try? context.save()
+        for provider in AIProvider.keyed { try? KeychainStore.shared.removeKey(for: provider) }
+        let center = UNUserNotificationCenter.current()
+        center.removeAllPendingNotificationRequests()
+        center.removeAllDeliveredNotifications()
+        await nearby.update(targets: [], near: nil, enabled: false)
+        location.stopUpdating()
+        preferences.resetToDefaults()
+        // iOS keeps its permissions after a reset (only deleting the app clears them), so start
+        // every source off: onboarding then asks for each access level again instead of
+        // silently reusing the old answer.
+        preferences.photosEnabled = false
+        preferences.calendarEnabled = false
+        preferences.googleCalendarEnabled = false
+        preferences.nearbyNudgesEnabled = false
+    }
+
+    /// After Home is set: tries again to place experiences that have no coordinates, searching around home.
+    func placeExperiencesWithoutLocation() async {
+        guard let home = preferences.homeLocation?.location else { return }
+        let context = container.mainContext
+        let unplaced = (try? context.fetch(FetchDescriptor<Experience>(predicate: #Predicate<Experience> { $0.latitude == nil }))) ?? []
+        for experience in unplaced {
+            let query = ExtractedExperience(isExperience: true, name: experience.name, summary: experience.summary,
+                                            category: experience.categoryRaw, address: experience.address ?? "",
+                                            openingHours: "", eventDate: "")
+            guard let place = await PlaceResolver.resolve(query, near: nil, home: home) else { continue }
+            experience.latitude = place.coordinate.latitude
+            experience.longitude = place.coordinate.longitude
+            if experience.address == nil { experience.address = place.address }
+        }
+        try? context.save()
+        await refreshPlans()
+    }
+
+    // MARK: Digests and nudges
+
+    /// Re-plans the digest notifications and the nearby regions from the current experiences.
+    func refreshPlans() async {
+        let context = container.mainContext
+        let open = (try? context.fetch(FetchDescriptor<Experience>(predicate: #Predicate<Experience> { !$0.isDone }))) ?? []
+
+        await DigestScheduler.reschedule(
+            preferences: preferences,
+            items: open.map { DigestScheduler.Item(name: $0.name, eventDate: $0.datedEvent) },
+            notificationsGranted: permissions.notifications == .granted,
+            eventStore: CalendarSources.calendars(
+                in: permissions.eventStore,
+                apple: preferences.calendarEnabled,
+                google: preferences.googleCalendarEnabled,
+                googleAccountIDs: Set(preferences.googleAccountIDs)
+            ).map { (permissions.eventStore, $0) }
+        )
+
+        let targets = open.compactMap { experience -> NearbyMonitor.Target? in
+            guard let coordinate = experience.coordinate else { return nil }
+            return NearbyMonitor.Target(
+                id: experience.id.uuidString,
+                name: experience.name,
+                summary: experience.summary,
+                verb: experience.source.verb,
+                openingHours: experience.openingHours,
+                latitude: coordinate.latitude,
+                longitude: coordinate.longitude
+            )
+        }
+        let enabled = preferences.nearbyNudgesEnabled
+            && location.access.isAuthorized
+            && permissions.notifications == .granted
+        await nearby.update(targets: targets, near: location.lastLocation, enabled: enabled)
+    }
+
+    private func askForAlwaysIfDue() {
+        guard location.access == .whenInUse, !preferences.hasAskedForAlwaysLocation else { return }
+        preferences.hasAskedForAlwaysLocation = true
+        location.requestAlways()
+    }
+
+    // MARK: Share extension inbox
+
+    /// Reads everything the share extension queued while the app was closed.
+    func importSharedItems() async {
+        guard !isImportingShares else { return }
+        let items = ShareInbox.pending()
+        guard !items.isEmpty else { return }
+        isImportingShares = true
+        importingCount = items.count
+        defer {
+            isImportingShares = false
+            importingCount = 0
+        }
+
+        let context = container.mainContext
+        for item in items {
+            do {
+                if let data = ShareInbox.imageData(for: item), let image = UIImage(data: data) {
+                    _ = try await pipeline.process(
+                        image: image,
+                        source: .shared,
+                        capturedAt: item.createdAt,
+                        sharedText: item.text,
+                        url: item.url,
+                        nearby: location.lastLocation,
+                        skipPrefilter: true,
+                        into: context
+                    )
+                } else {
+                    _ = try await pipeline.process(sharedText: item.text, url: item.url, nearby: location.lastLocation, into: context)
+                }
+                ShareInbox.remove(item)
+            } catch ExtractionError.modelUnavailable {
+                break // Keep the rest queued until the model is ready.
+            } catch {
+                ShareInbox.remove(item) // Unreadable: don't retry forever.
+            }
+            importingCount -= 1
+        }
+    }
+}
+
+#if DEBUG
+extension AppModel {
+    /// UI tests (`-uitest.seedExperiences YES`): a known set of experiences, replacing whatever is saved.
+    func seedForUITests() {
+        let context = container.mainContext
+        try? context.delete(model: Experience.self)
+        let day: TimeInterval = 24 * 3600
+        let swatch = UIGraphicsImageRenderer(size: CGSize(width: 300, height: 400)).image { context in
+            UIColor(red: 0.12, green: 0.23, blue: 1, alpha: 1).setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 300, height: 400))
+            UIColor.white.setFill()
+            context.fill(CGRect(x: 100, y: 150, width: 100, height: 100))
+        }.jpegData(compressionQuality: 0.8)
+        context.insert(Experience(name: "Corduroy Lounge", summary: "Sticky date puddings", category: .restaurant,
+                                  address: "1012 Queen St E", coordinate: .init(latitude: 43.6626, longitude: -79.3375),
+                                  source: .screenshot, thumbnail: swatch))
+        context.insert(Experience(name: "Emily Gao", summary: "Ring brand", category: .jewelry,
+                                  eventDate: Date.now.addingTimeInterval(-5 * day), source: .screenshot, thumbnail: swatch))
+        context.insert(Experience(name: "Harbourfront Jazz", summary: "Jazz concert", category: .concert,
+                                  coordinate: .init(latitude: 43.6387, longitude: -79.3816),
+                                  eventDate: Date.now.addingTimeInterval(-10 * day), source: .shared))
+        context.insert(Experience(name: "Winter Night Market", summary: "Night market", category: .market,
+                                  coordinate: .init(latitude: 43.6505, longitude: -79.3592),
+                                  eventDate: Date.now.addingTimeInterval(10 * day), source: .shared))
+        try? context.save()
+    }
+}
+#endif

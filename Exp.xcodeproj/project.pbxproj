@@ -1,0 +1,703 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		E025A0B0C0D0E0F0A1B2C3D4 /* ShareExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = E010A0B0C0D0E0F0A1B2C3D4 /* ShareExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		F002A0B0C0D0E0F0A1B2C3D4 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = E001A0B0C0D0E0F0A1B2C3D4 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = E012A0B0C0D0E0F0A1B2C3D4;
+			remoteInfo = Exp;
+		};
+		E027A0B0C0D0E0F0A1B2C3D4 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = E001A0B0C0D0E0F0A1B2C3D4 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = E013A0B0C0D0E0F0A1B2C3D4;
+			remoteInfo = ShareExtension;
+		};
+		E029A0B0C0D0E0F0A1B2C3D4 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = E001A0B0C0D0E0F0A1B2C3D4 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = E012A0B0C0D0E0F0A1B2C3D4;
+			remoteInfo = Exp;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		E018A0B0C0D0E0F0A1B2C3D4 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				E025A0B0C0D0E0F0A1B2C3D4 /* ShareExtension.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		F001A0B0C0D0E0F0A1B2C3D4 /* ExpUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ExpUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		E009A0B0C0D0E0F0A1B2C3D4 /* Exp.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Exp.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		E010A0B0C0D0E0F0A1B2C3D4 /* ShareExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ShareExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		E011A0B0C0D0E0F0A1B2C3D4 /* ExpTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ExpTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		E042A0B0C0D0E0F0A1B2C3D4 /* Exp-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Exp-Info.plist"; sourceTree = "<group>"; };
+		E043A0B0C0D0E0F0A1B2C3D4 /* ShareExtension-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "ShareExtension-Info.plist"; sourceTree = "<group>"; };
+		E044A0B0C0D0E0F0A1B2C3D4 /* Exp.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Exp.entitlements; sourceTree = "<group>"; };
+		E045A0B0C0D0E0F0A1B2C3D4 /* ShareExtension.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = ShareExtension.entitlements; sourceTree = "<group>"; };
+		E046A0B0C0D0E0F0A1B2C3D4 /* README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		F003A0B0C0D0E0F0A1B2C3D4 /* ExpUITests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = ExpUITests;
+			sourceTree = "<group>";
+		};
+		E004A0B0C0D0E0F0A1B2C3D4 /* Exp */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Exp;
+			sourceTree = "<group>";
+		};
+		E005A0B0C0D0E0F0A1B2C3D4 /* Shared */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Shared;
+			sourceTree = "<group>";
+		};
+		E006A0B0C0D0E0F0A1B2C3D4 /* ShareExtension */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = ShareExtension;
+			sourceTree = "<group>";
+		};
+		E007A0B0C0D0E0F0A1B2C3D4 /* ExpTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = ExpTests;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		F005A0B0C0D0E0F0A1B2C3D4 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E016A0B0C0D0E0F0A1B2C3D4 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E020A0B0C0D0E0F0A1B2C3D4 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E023A0B0C0D0E0F0A1B2C3D4 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		E002A0B0C0D0E0F0A1B2C3D4 = {
+			isa = PBXGroup;
+			children = (
+				E046A0B0C0D0E0F0A1B2C3D4 /* README.md */,
+				E004A0B0C0D0E0F0A1B2C3D4 /* Exp */,
+				E005A0B0C0D0E0F0A1B2C3D4 /* Shared */,
+				E006A0B0C0D0E0F0A1B2C3D4 /* ShareExtension */,
+				E007A0B0C0D0E0F0A1B2C3D4 /* ExpTests */,
+				F003A0B0C0D0E0F0A1B2C3D4 /* ExpUITests */,
+				E008A0B0C0D0E0F0A1B2C3D4 /* Config */,
+				E003A0B0C0D0E0F0A1B2C3D4 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		E008A0B0C0D0E0F0A1B2C3D4 /* Config */ = {
+			isa = PBXGroup;
+			children = (
+				E042A0B0C0D0E0F0A1B2C3D4 /* Exp-Info.plist */,
+				E044A0B0C0D0E0F0A1B2C3D4 /* Exp.entitlements */,
+				E043A0B0C0D0E0F0A1B2C3D4 /* ShareExtension-Info.plist */,
+				E045A0B0C0D0E0F0A1B2C3D4 /* ShareExtension.entitlements */,
+			);
+			path = Config;
+			sourceTree = "<group>";
+		};
+		E003A0B0C0D0E0F0A1B2C3D4 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				E009A0B0C0D0E0F0A1B2C3D4 /* Exp.app */,
+				E010A0B0C0D0E0F0A1B2C3D4 /* ShareExtension.appex */,
+				E011A0B0C0D0E0F0A1B2C3D4 /* ExpTests.xctest */,
+				F001A0B0C0D0E0F0A1B2C3D4 /* ExpUITests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		F000A0B0C0D0E0F0A1B2C3D4 /* ExpUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = F009A0B0C0D0E0F0A1B2C3D4 /* Build configuration list for PBXNativeTarget "ExpUITests" */;
+			buildPhases = (
+				F004A0B0C0D0E0F0A1B2C3D4 /* Sources */,
+				F005A0B0C0D0E0F0A1B2C3D4 /* Frameworks */,
+				F006A0B0C0D0E0F0A1B2C3D4 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				F007A0B0C0D0E0F0A1B2C3D4 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				F003A0B0C0D0E0F0A1B2C3D4 /* ExpUITests */,
+			);
+			name = ExpUITests;
+			packageProductDependencies = (
+			);
+			productName = ExpUITests;
+			productReference = F001A0B0C0D0E0F0A1B2C3D4 /* ExpUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		E012A0B0C0D0E0F0A1B2C3D4 /* Exp */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = E033A0B0C0D0E0F0A1B2C3D4 /* Build configuration list for PBXNativeTarget "Exp" */;
+			buildPhases = (
+				E015A0B0C0D0E0F0A1B2C3D4 /* Sources */,
+				E016A0B0C0D0E0F0A1B2C3D4 /* Frameworks */,
+				E017A0B0C0D0E0F0A1B2C3D4 /* Resources */,
+				E018A0B0C0D0E0F0A1B2C3D4 /* Embed Foundation Extensions */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				E026A0B0C0D0E0F0A1B2C3D4 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				E004A0B0C0D0E0F0A1B2C3D4 /* Exp */,
+				E005A0B0C0D0E0F0A1B2C3D4 /* Shared */,
+			);
+			name = Exp;
+			packageProductDependencies = (
+			);
+			productName = Exp;
+			productReference = E009A0B0C0D0E0F0A1B2C3D4 /* Exp.app */;
+			productType = "com.apple.product-type.application";
+		};
+		E013A0B0C0D0E0F0A1B2C3D4 /* ShareExtension */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = E036A0B0C0D0E0F0A1B2C3D4 /* Build configuration list for PBXNativeTarget "ShareExtension" */;
+			buildPhases = (
+				E019A0B0C0D0E0F0A1B2C3D4 /* Sources */,
+				E020A0B0C0D0E0F0A1B2C3D4 /* Frameworks */,
+				E021A0B0C0D0E0F0A1B2C3D4 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				E006A0B0C0D0E0F0A1B2C3D4 /* ShareExtension */,
+				E005A0B0C0D0E0F0A1B2C3D4 /* Shared */,
+			);
+			name = ShareExtension;
+			packageProductDependencies = (
+			);
+			productName = ShareExtension;
+			productReference = E010A0B0C0D0E0F0A1B2C3D4 /* ShareExtension.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		E014A0B0C0D0E0F0A1B2C3D4 /* ExpTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = E039A0B0C0D0E0F0A1B2C3D4 /* Build configuration list for PBXNativeTarget "ExpTests" */;
+			buildPhases = (
+				E022A0B0C0D0E0F0A1B2C3D4 /* Sources */,
+				E023A0B0C0D0E0F0A1B2C3D4 /* Frameworks */,
+				E024A0B0C0D0E0F0A1B2C3D4 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				E028A0B0C0D0E0F0A1B2C3D4 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				E007A0B0C0D0E0F0A1B2C3D4 /* ExpTests */,
+			);
+			name = ExpTests;
+			packageProductDependencies = (
+			);
+			productName = ExpTests;
+			productReference = E011A0B0C0D0E0F0A1B2C3D4 /* ExpTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		E001A0B0C0D0E0F0A1B2C3D4 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2600;
+				LastUpgradeCheck = 2600;
+				TargetAttributes = {
+					E012A0B0C0D0E0F0A1B2C3D4 = {
+						CreatedOnToolsVersion = 26.0;
+					};
+					E013A0B0C0D0E0F0A1B2C3D4 = {
+						CreatedOnToolsVersion = 26.0;
+					};
+					E014A0B0C0D0E0F0A1B2C3D4 = {
+						CreatedOnToolsVersion = 26.0;
+						TestTargetID = E012A0B0C0D0E0F0A1B2C3D4;
+					};
+					F000A0B0C0D0E0F0A1B2C3D4 = {
+						CreatedOnToolsVersion = 27.0;
+						TestTargetID = E012A0B0C0D0E0F0A1B2C3D4;
+					};
+				};
+			};
+			buildConfigurationList = E030A0B0C0D0E0F0A1B2C3D4 /* Build configuration list for PBXProject "Exp" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = E002A0B0C0D0E0F0A1B2C3D4;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = E003A0B0C0D0E0F0A1B2C3D4 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				E012A0B0C0D0E0F0A1B2C3D4 /* Exp */,
+				E013A0B0C0D0E0F0A1B2C3D4 /* ShareExtension */,
+				E014A0B0C0D0E0F0A1B2C3D4 /* ExpTests */,
+				F000A0B0C0D0E0F0A1B2C3D4 /* ExpUITests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		F006A0B0C0D0E0F0A1B2C3D4 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E017A0B0C0D0E0F0A1B2C3D4 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E021A0B0C0D0E0F0A1B2C3D4 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E024A0B0C0D0E0F0A1B2C3D4 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		F004A0B0C0D0E0F0A1B2C3D4 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E015A0B0C0D0E0F0A1B2C3D4 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E019A0B0C0D0E0F0A1B2C3D4 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E022A0B0C0D0E0F0A1B2C3D4 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		F007A0B0C0D0E0F0A1B2C3D4 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = E012A0B0C0D0E0F0A1B2C3D4 /* Exp */;
+			targetProxy = F002A0B0C0D0E0F0A1B2C3D4 /* PBXContainerItemProxy */;
+		};
+		E026A0B0C0D0E0F0A1B2C3D4 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = E013A0B0C0D0E0F0A1B2C3D4 /* ShareExtension */;
+			targetProxy = E027A0B0C0D0E0F0A1B2C3D4 /* PBXContainerItemProxy */;
+		};
+		E028A0B0C0D0E0F0A1B2C3D4 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = E012A0B0C0D0E0F0A1B2C3D4 /* Exp */;
+			targetProxy = E029A0B0C0D0E0F0A1B2C3D4 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		F00AA0B0C0D0E0F0A1B2C3D4 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = HLB952ZK4J;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.nigeltroy.exp.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_TARGET_NAME = Exp;
+			};
+			name = Debug;
+		};
+		F00BA0B0C0D0E0F0A1B2C3D4 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = HLB952ZK4J;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.nigeltroy.exp.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_TARGET_NAME = Exp;
+			};
+			name = Release;
+		};
+		E031A0B0C0D0E0F0A1B2C3D4 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				COPY_PHASE_STRIP = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MTL_FAST_MATH = YES;
+				SDKROOT = iphoneos;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_TESTABILITY = YES;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				ONLY_ACTIVE_ARCH = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		E032A0B0C0D0E0F0A1B2C3D4 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				COPY_PHASE_STRIP = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MTL_FAST_MATH = YES;
+				SDKROOT = iphoneos;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		E034A0B0C0D0E0F0A1B2C3D4 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Config/Exp.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = HLB952ZK4J;
+				MARKETING_VERSION = 1.0;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Config/Exp-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "exp.";
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.lifestyle";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.nigeltroy.exp;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+			};
+			name = Debug;
+		};
+		E035A0B0C0D0E0F0A1B2C3D4 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Config/Exp.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = HLB952ZK4J;
+				MARKETING_VERSION = 1.0;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Config/Exp-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "exp.";
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.lifestyle";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.nigeltroy.exp;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+			};
+			name = Release;
+		};
+		E037A0B0C0D0E0F0A1B2C3D4 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = Config/ShareExtension.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = HLB952ZK4J;
+				MARKETING_VERSION = 1.0;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Config/ShareExtension-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "exp.";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.nigeltroy.exp.share;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+			};
+			name = Debug;
+		};
+		E038A0B0C0D0E0F0A1B2C3D4 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = Config/ShareExtension.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = HLB952ZK4J;
+				MARKETING_VERSION = 1.0;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Config/ShareExtension-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "exp.";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.nigeltroy.exp.share;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+			};
+			name = Release;
+		};
+		E040A0B0C0D0E0F0A1B2C3D4 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = HLB952ZK4J;
+				MARKETING_VERSION = 1.0;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.nigeltroy.exp.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Exp.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Exp";
+			};
+			name = Debug;
+		};
+		E041A0B0C0D0E0F0A1B2C3D4 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = HLB952ZK4J;
+				MARKETING_VERSION = 1.0;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.nigeltroy.exp.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Exp.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Exp";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		F009A0B0C0D0E0F0A1B2C3D4 /* Build configuration list for PBXNativeTarget "ExpUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				F00AA0B0C0D0E0F0A1B2C3D4 /* Debug */,
+				F00BA0B0C0D0E0F0A1B2C3D4 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		E030A0B0C0D0E0F0A1B2C3D4 /* Build configuration list for PBXProject "Exp" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E031A0B0C0D0E0F0A1B2C3D4 /* Debug */,
+				E032A0B0C0D0E0F0A1B2C3D4 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		E033A0B0C0D0E0F0A1B2C3D4 /* Build configuration list for PBXNativeTarget "Exp" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E034A0B0C0D0E0F0A1B2C3D4 /* Debug */,
+				E035A0B0C0D0E0F0A1B2C3D4 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		E036A0B0C0D0E0F0A1B2C3D4 /* Build configuration list for PBXNativeTarget "ShareExtension" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E037A0B0C0D0E0F0A1B2C3D4 /* Debug */,
+				E038A0B0C0D0E0F0A1B2C3D4 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		E039A0B0C0D0E0F0A1B2C3D4 /* Build configuration list for PBXNativeTarget "ExpTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E040A0B0C0D0E0F0A1B2C3D4 /* Debug */,
+				E041A0B0C0D0E0F0A1B2C3D4 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = E001A0B0C0D0E0F0A1B2C3D4 /* Project object */;
+}

@@ -1,0 +1,173 @@
+import Foundation
+import CoreLocation
+import MapKit
+import SwiftData
+import UIKit
+
+/// Turns one picture or shared item into a saved `Experience`:
+/// Vision pre-pass, then the chosen extractor, then a MapKit lookup for the location.
+@MainActor
+final class ExperiencePipeline {
+    private let preferences: Preferences
+    private let keychain: KeychainStore
+
+    init(preferences: Preferences, keychain: KeychainStore = .shared) {
+        self.preferences = preferences
+        self.keychain = keychain
+    }
+
+    /// The provider picked in Settings, or Apple if that provider no longer has a key.
+    var activeExtractor: any ExperienceExtractor {
+        switch preferences.aiProvider {
+        case .apple: return AppleExtractor()
+        case .claude: return keychain.key(for: .claude).map { ClaudeExtractor(apiKey: $0) } ?? AppleExtractor()
+        case .gemini: return keychain.key(for: .gemini).map { GeminiExtractor(apiKey: $0) } ?? AppleExtractor()
+        case .openai: return keychain.key(for: .openai).map { OpenAIExtractor(apiKey: $0) } ?? AppleExtractor()
+        }
+    }
+
+    struct Outcome {
+        var experience: Experience?
+        /// False when the photo was skipped by the pre-filter or the model said it isn't an experience.
+        var found: Bool { experience != nil }
+    }
+
+    /// Reads one image. `assetLocation` (from the photo's metadata) narrows the place search.
+    func process(
+        image: UIImage,
+        source: ExperienceSource,
+        assetID: String? = nil,
+        capturedAt: Date? = nil,
+        assetLocation: CLLocation? = nil,
+        sharedText: String? = nil,
+        url: URL? = nil,
+        nearby: CLLocation?,
+        home: CLLocation? = nil,
+        skipPrefilter: Bool = false,
+        into context: ModelContext
+    ) async throws -> Outcome {
+        guard let cgImage = image.cgImage else { return Outcome() }
+        let vision = await VisionAnalyzer.analyze(cgImage)
+        guard skipPrefilter || VisionAnalyzer.isCandidate(vision) else { return Outcome() }
+
+        let jpeg = await Self.encode(image, maxDimension: 1280)
+        let input = ExtractionInput(
+            imageJPEG: jpeg,
+            recognizedText: vision.text,
+            labels: vision.labels,
+            sharedText: sharedText,
+            url: url,
+            capturedAt: capturedAt
+        )
+        guard let extracted = try await extract(input), extracted.isUsable else { return Outcome() }
+
+        let thumbnail = await Self.encode(image, maxDimension: 360)
+        let place = await PlaceResolver.resolve(extracted, near: assetLocation ?? nearby, home: home)
+        let experience = Experience(
+            name: extracted.name,
+            summary: extracted.summary.isEmpty ? extracted.resolvedCategory.rawValue.capitalized : extracted.summary,
+            category: extracted.resolvedCategory,
+            address: place?.address ?? extracted.address.nilIfEmpty,
+            coordinate: place?.coordinate,
+            openingHours: extracted.openingHours.nilIfEmpty,
+            eventDate: extracted.parsedEventDate,
+            source: source,
+            sourceAssetID: assetID,
+            sourceURL: url,
+            thumbnail: thumbnail
+        )
+        context.insert(experience)
+        try context.save()
+        return Outcome(experience: experience)
+    }
+
+    /// Text-only input (a shared link or caption with no image).
+    func process(sharedText: String?, url: URL?, nearby: CLLocation?, into context: ModelContext) async throws -> Outcome {
+        let input = ExtractionInput(sharedText: sharedText, url: url)
+        guard let extracted = try await extract(input), extracted.isUsable else { return Outcome() }
+        let place = await PlaceResolver.resolve(extracted, near: nearby)
+        let experience = Experience(
+            name: extracted.name,
+            summary: extracted.summary,
+            category: extracted.resolvedCategory,
+            address: place?.address ?? extracted.address.nilIfEmpty,
+            coordinate: place?.coordinate,
+            openingHours: extracted.openingHours.nilIfEmpty,
+            eventDate: extracted.parsedEventDate,
+            source: .shared,
+            sourceURL: url
+        )
+        context.insert(experience)
+        try context.save()
+        return Outcome(experience: experience)
+    }
+
+    private func extract(_ input: ExtractionInput) async throws -> ExtractedExperience? {
+        let extractor = activeExtractor
+        do {
+            return try await extractor.extract(from: input)
+        } catch {
+            // A provider failed (network, quota, bad key): fall back to reading on device.
+            if !(extractor is AppleExtractor), AppleExtractor.isAvailable {
+                return try await AppleExtractor().extract(from: input)
+            }
+            throw error
+        }
+    }
+
+    private static func encode(_ image: UIImage, maxDimension: CGFloat) async -> Data? {
+        await ImageEncoding.encodeInBackground(image, maxDimension: maxDimension)
+    }
+}
+
+/// Finds coordinates for an extracted experience with MapKit search.
+nonisolated enum PlaceResolver {
+    struct Place: Sendable {
+        var coordinate: CLLocationCoordinate2D
+        var address: String?
+    }
+
+    /// In order: around `location` (the photo's, one borrowed from photos taken around then, or the phone's for
+    /// something shared now), then around `home` (Settings › Home location), rejecting matches more than
+    /// 50 km away. If neither finds it, it falls back to the text alone, but only when the text includes an
+    /// address: a bare name like "Joe's Pizza" could be anywhere.
+    static func resolve(_ extracted: ExtractedExperience, near location: CLLocation?, home: CLLocation? = nil) async -> Place? {
+        let query = [extracted.name, extracted.address].filter { !$0.isEmpty }.joined(separator: ", ")
+        guard !query.isEmpty else { return nil }
+
+        if let location, let place = await search(query, around: location) {
+            return place
+        }
+        if let home, location.map({ $0.distance(from: home) > 1_000 }) ?? true,
+           let place = await search(query, around: home) {
+            return place
+        }
+        guard extracted.address.nilIfEmpty != nil else { return nil }
+        return await search(query, around: nil)
+    }
+
+    private static func search(_ query: String, around location: CLLocation?) async -> Place? {
+        let request = MKLocalSearch.Request()
+        request.naturalLanguageQuery = query
+        request.resultTypes = [.pointOfInterest, .address]
+        if let location {
+            request.region = MKCoordinateRegion(center: location.coordinate, latitudinalMeters: 8_000, longitudinalMeters: 8_000)
+        } else {
+            // The whole world, so MapKit doesn't lean towards where the phone is now.
+            request.region = MKCoordinateRegion(.world)
+        }
+        guard let item = try? await MKLocalSearch(request: request).start().mapItems.first else { return nil }
+        if let location, item.location.distance(from: location) > 50_000 {
+            // Too far from where the photo was taken to be the same place.
+            return nil
+        }
+        return Place(coordinate: item.location.coordinate, address: item.address?.shortAddress ?? item.address?.fullAddress)
+    }
+}
+
+extension String {
+    nonisolated var nilIfEmpty: String? {
+        let trimmed = trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+}

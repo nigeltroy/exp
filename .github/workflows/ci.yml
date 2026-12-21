@@ -11,89 +11,63 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build-and-test:
-    name: Lint, Test & Build iOS
-    runs-on: macos-15
-    timeout-minutes: 25
+  test:
+    name: Build & test (unit + UI)
+    runs-on: macos-26
+    timeout-minutes: 45
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Print Xcode and Swift versions
-        run: |
-          xcodebuild -version
-          swift --version
+      - name: Print Xcode version
+        run: xcodebuild -version
 
-      - name: Install XcodeGen and SwiftLint
-        run: |
-          command -v xcodegen >/dev/null 2>&1 || brew install xcodegen
-          command -v swiftlint >/dev/null 2>&1 || brew install swiftlint
-
-      - name: Run SwiftLint
-        run: swiftlint lint --strict
-
-      - name: Run ExpCore Swift Package unit tests
-        run: swift test --package-path Packages/ExpCore
-
-      - name: Generate Xcode project
-        run: xcodegen generate
-
-      - name: Select available iPhone Simulator
+      - name: Pick the newest available iPhone simulator
         id: sim
         run: |
           SIM_UDID=$(xcrun simctl list devices available -j | python3 -c '
-          import json, sys
+          import json, re, sys
           data = json.load(sys.stdin)
-          candidates = []
-          for runtime, devs in data.get("devices", {}).items():
-              if "iOS" not in runtime:
-                  continue
-              for d in devs:
-                  if d.get("isAvailable") and "iPhone" in d.get("name", ""):
-                      candidates.append((runtime, d["name"], d["udid"]))
-          candidates.sort(reverse=True)
+          def version(runtime):
+              m = re.search(r"iOS-(\d+)-(\d+)", runtime)
+              return tuple(int(x) for x in m.groups()) if m else (0, 0)
+          candidates = [(version(r), d["name"], d["udid"])
+                        for r, devs in data.get("devices", {}).items() if "iOS" in r
+                        for d in devs if d.get("isAvailable") and "iPhone" in d.get("name", "")]
           if not candidates:
               sys.exit("No available iPhone simulator found")
+          candidates.sort(reverse=True)
           print(candidates[0][2])
           ')
-          echo "Selected Simulator UDID: $SIM_UDID"
+          echo "Simulator: $SIM_UDID"
           echo "udid=$SIM_UDID" >> "$GITHUB_OUTPUT"
+          xcrun simctl boot "$SIM_UDID" || true
 
-      - name: Build and test ExpApp on iOS Simulator
-        env:
-          TEST_RUNNER_EXP_SCREENSHOT_DIR: ${{ runner.temp }}/exp-screenshots
+      - name: Build and run unit and UI tests
         run: |
-          mkdir -p "${{ runner.temp }}/exp-screenshots"
           set -o pipefail
           xcodebuild test \
             -project Exp.xcodeproj \
-            -scheme ExpApp \
+            -scheme Exp \
             -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
             -derivedDataPath "${{ runner.temp }}/DerivedData" \
-            -parallel-testing-enabled NO \
-            -maximum-concurrent-test-simulator-destinations 1 \
             -resultBundlePath TestResults.xcresult \
+            -parallel-testing-enabled NO \
             CODE_SIGNING_ALLOWED=NO
 
-      - name: List captured iOS Simulator screenshots
+      - name: Export UI test screenshots
         if: always()
-        run: ls -la "${{ runner.temp }}/exp-screenshots" || true
+        run: |
+          mkdir -p screenshots
+          xcrun xcresulttool export attachments --path TestResults.xcresult --output-path screenshots || true
 
-      - name: Upload iOS Simulator screenshots artifact
+      - name: Upload test results and screenshots
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ios-simulator-screenshots
-          path: ${{ runner.temp }}/exp-screenshots/*.png
+          name: test-results
+          path: |
+            TestResults.xcresult
+            screenshots
           if-no-files-found: ignore
-
-      - name: Validate iOS Release arm64 build (unsigned PR check)
-        run: |
-          set -o pipefail
-          xcodebuild build \
-            -project Exp.xcodeproj \
-            -scheme ExpApp \
-            -configuration Release \
-            -destination "generic/platform=iOS" \
-            CODE_SIGNING_ALLOWED=NO
