@@ -12,6 +12,8 @@ final class SettingsUITests: XCTestCase {
         app = XCUIApplication()
         // Skip onboarding: values in the argument domain win over what the app saved.
         app.launchArguments += ["-onboarding.completed", "YES", "-uitest.notificationsGranted", "YES"]
+        // Photos starts unanswered on every run, so the photo tests see the same thing on any simulator.
+        resetPhotosAuthorization(app)
         app.launch()
         app.tabBars.buttons["Settings"].tap()
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
@@ -86,12 +88,11 @@ final class SettingsUITests: XCTestCase {
     func testPhotosAsksForAccessLevelEveryTime() throws {
         let toggle = app.switches["Photos"]
         scrollTo(toggle)
-        if (toggle.value as? String) != "1" {
-            toggle.tap()
-            answerPhotosPromptIfShown()
-            choose(.full)
-        }
-        XCTAssertEqual(toggle.value as? String, "1")
+        XCTAssertEqual(toggle.value as? String, "0", "Photos is on before iOS has been asked")
+        // First time: iOS's own prompt is the choice.
+        toggle.tap()
+        allowFullPhotoAccess()
+        XCTAssertTrue(waitForValue("1", of: toggle), "Photos did not turn on after allowing access")
         XCTAssertTrue(app.buttons["settings.photoAccess"].exists, "Access sub-row missing while Photos is on")
 
         // Off: exp. stops, and offers to remove iOS access too.
@@ -121,12 +122,10 @@ final class SettingsUITests: XCTestCase {
         app.navigationBars["Photo access"].buttons["Done"].tap()
     }
 
-    private func answerPhotosPromptIfShown() {
-        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        for label in ["Allow Full Access", "Allow Access to All Photos"] {
-            let button = springboard.buttons[label]
-            if button.waitForExistence(timeout: 2) { button.tap(); return }
-        }
+    private func waitForValue(_ value: String, of element: XCUIElement, timeout: TimeInterval = 5) -> Bool {
+        let predicate = NSPredicate(format: "value == %@", value)
+        return XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: predicate, object: element)],
+                                timeout: timeout) == .completed
     }
 
     // MARK: Home location
@@ -135,10 +134,9 @@ final class SettingsUITests: XCTestCase {
     func testHomeLocationCanBeSetAndRemoved() throws {
         let toggle = app.switches["Photos"]
         scrollTo(toggle)
-        if (toggle.value as? String) != "1" {
-            toggle.tap()
-            if app.buttons["photoAccess.full"].waitForExistence(timeout: 3) { choose(.full) }
-        }
+        toggle.tap()
+        allowFullPhotoAccess()
+        XCTAssertTrue(waitForValue("1", of: toggle), "Photos did not turn on after allowing access")
         let row = app.buttons["settings.homeLocation"]
         XCTAssertTrue(row.waitForExistence(timeout: 3), "Home row missing under Photos")
         row.tap()
