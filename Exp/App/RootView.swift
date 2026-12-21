@@ -47,7 +47,12 @@ struct MainTabView: View {
     /// On iOS 27 the search role alone sits inline with the other tabs. `.prominent` gives the
     /// separate round button on the trailing edge of the bar that the spec asks for.
     /// iOS 26 already draws the search role that way.
+    /// CI builds with Xcode 26 (GitHub has no Xcode 27 runner yet) and sets IOS26_SDK, where `.prominent` doesn't exist.
     private static var searchRole: TabRole {
-        if #available(iOS 27, *) { .prominent } else { .search }
+        #if IOS26_SDK
+        return .search
+        #else
+        if #available(iOS 27, *) { return .prominent } else { return .search }
+        #endif
     }
 }
