@@ -48,7 +48,7 @@ final class LimitedPhotoAccessUITests: XCTestCase {
 
         // Choosing another level hides the row.
         app.buttons["photoAccess.full"].tap()
-        XCTAssertFalse(change.waitForExistence(timeout: 1), "Change selected photos shown while Full access is chosen")
+        XCTAssertTrue(change.waitForNonExistence(timeout: 2), "Change selected photos shown while Full access is chosen")
     }
 
     func testYoureSetHasNoSelectedPhotosCard() throws {

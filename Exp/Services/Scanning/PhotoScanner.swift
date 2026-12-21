@@ -142,14 +142,6 @@ final class PhotoScanner: NSObject, PHPhotoLibraryChangeObserver {
         return assets
     }
 
-    /// Number of photos available to scan (shown as "Reading the 12 photos you picked").
-    nonisolated static func availableCount() -> Int {
-        let options = PHFetchOptions()
-        let since = Calendar.current.date(byAdding: lookback, to: .now) ?? .distantPast
-        options.predicate = NSPredicate(format: "creationDate >= %@", since as NSDate)
-        return PHAsset.fetchAssets(with: .image, options: options).count
-    }
-
     private nonisolated static func loadImage(for asset: PHAsset) async -> UIImage? {
         let options = PHImageRequestOptions()
         options.deliveryMode = .highQualityFormat
