@@ -128,15 +128,20 @@ jobs:
       - name: Start the simulator and wait until it is ready
         if: env.MODE == 'all' || env.MODE == 'some'
         timeout-minutes: 15
+        # Without the services exp. doesn't use, or they keep the Mac overloaded for minutes after the boot.
         run: |
+          python3 scripts/ci/quiet_simulator.py "${{ steps.sim.outputs.udid }}"
           # TEMPORARY: find what keeps the Mac busy between the boot and the first test.
-          nohup bash -c 'for i in $(seq 1 60); do
+          nohup bash -c 'for i in $(seq 1 90); do
             echo "=== $(date +%T) load $(sysctl -n vm.loadavg) $(memory_pressure -Q | tail -1) $(sysctl -n vm.swapusage)"
             ps -Aro %cpu,rss,etime,comm | head -9
             x=$(pgrep -x xcodebuild | head -1)
             if [ -n "$x" ] && [ $((i % 4)) = 0 ]; then sample "$x" 1 -mayDie 2>/dev/null | grep -A45 "Call graph" | cut -c1-200; fi
             sleep 10; done' > "$RUNNER_TEMP/busy.txt" 2>&1 &
           xcrun simctl bootstatus "${{ steps.sim.outputs.udid }}" -b
+          xcrun simctl spawn "${{ steps.sim.outputs.udid }}" launchctl print-disabled system > "$RUNNER_TEMP/services.txt"
+          grep -E '"com.apple.chronod" => (disabled|true)' "$RUNNER_TEMP/services.txt" \
+            || echo "::warning title=Slow simulator::This iOS ignored scripts/ci/quiet_simulator.py, so the tests start late"
 
       - name: Run the chosen unit and UI tests
         if: env.MODE == 'all' || env.MODE == 'some'
