@@ -32,13 +32,19 @@ nonisolated enum ScanFailure: Equatable {
     /// Rate limited, timed out or the provider is down: stop and resume later. If a run keeps stopping on the
     /// same photo, it counts as a try (`ScanRetryPolicy.maxInterruptions`).
     case transient(retryAfter: Date?)
+    /// The provider turned the key down (401, 403): every photo would fail. Stop like "model unavailable".
+    case keyRejected
     /// Something about this photo: counts as one of its tries.
     case counted
 
     init(_ error: any Error) {
         if error is CancellationError { self = .cancelled; return }
         if case let ExtractionError.providerHTTP(status, _) = error {
-            self = status == 408 || status == 429 || status >= 500 ? .transient(retryAfter: nil) : .counted
+            switch status {
+            case 401, 403: self = .keyRejected
+            case 408, 429, 500...: self = .transient(retryAfter: nil)
+            default: self = .counted
+            }
             return
         }
         if let error = error as? LanguageModelError {
@@ -56,6 +62,16 @@ nonisolated enum ScanFailure: Equatable {
             nsError = current.userInfo[NSUnderlyingErrorKey] as? NSError
         }
         self = .counted
+    }
+
+    /// For an error loading the photo itself from PhotoKit: any network trouble means this one is only in
+    /// iCloud and can't be downloaded now, so it's skipped for this run; the photos on the iPhone can still
+    /// be read. `.offline` and `.transient` are kept for provider and model errors.
+    static func imageLoad(_ error: any Error) -> ScanFailure {
+        switch ScanFailure(error) {
+        case .offline, .transient: .needsDownload
+        case let other: other
+        }
     }
 
     private static func classify(_ error: NSError) -> ScanFailure? {
@@ -161,6 +177,8 @@ struct ScanPass<Store: ScanRecordStore> {
     /// Photos settled in this run (read, or a try counted).
     private(set) var processed = 0
     private(set) var found = 0
+    /// iCloud-only photos skipped this run because they couldn't be downloaded.
+    private(set) var skippedForDownload = 0
 
     init(store: Store) {
         self.store = store
@@ -202,7 +220,10 @@ struct ScanPass<Store: ScanRecordStore> {
             case .offline:
                 return .paused(until: nil)
             case .needsDownload:
+                skippedForDownload += 1
                 return nil
+            case .keyRejected:
+                return .modelUnavailable
             case .transient(let retryAfter):
                 if interrupt(localIdentifier, message: message, now: now) { return nil }
                 return .paused(until: retryAfter)
@@ -219,9 +240,11 @@ struct ScanPass<Store: ScanRecordStore> {
         }
     }
 
-    /// The run reached the end of the library: failures not part of an outage count now.
-    mutating func finish(now: Date) {
+    /// The run reached the end of the library: failures not part of an outage count now. Returns a pause when
+    /// iCloud photos were skipped, so the scan comes back for them.
+    mutating func finish(now: Date) -> ScanStop? {
         confirmStreak(now: now)
+        return skippedForDownload > 0 ? .paused(until: nil) : nil
     }
 
     private mutating func confirmStreak(now: Date) {
@@ -254,3 +277,16 @@ struct ScanPass<Store: ScanRecordStore> {
         return false
     }
 }
+
+/// When a scan that paused for an outage may start again.
+nonisolated enum ScanResumePolicy {
+    /// Automatic starts (launch, foreground, background task, new photos) wait out a rate limit's reset time;
+    /// any other pause ends as soon as something starts the scan. A start the person asked for (retry) never
+    /// waits.
+    static func mayStart(requestedByPerson: Bool, rateLimitedUntil: Date?, now: Date) -> Bool {
+        if requestedByPerson { return true }
+        guard let rateLimitedUntil else { return true }
+        return now >= rateLimitedUntil
+    }
+}
+

@@ -28,7 +28,7 @@ func simulateRun(
         stop = pass.handle(photo, outcome(photo), cancelled: photo == cancelAfter, now: now)
         if stop != nil { break }
     }
-    if stop == nil { pass.finish(now: now) }
+    if stop == nil { stop = pass.finish(now: now) }
     store = pass.store
     return stop
 }
@@ -108,22 +108,40 @@ struct ScanRetryTests {
     }
 
     @Test func offlineICloudPhotosAmongLocalOnesUseNoTries() {
-        // Local photos read; iCloud-only ones can't download while offline.
+        // Local photos read; iCloud-only ones can't download while offline. PhotoKit wraps the URL error.
         let photos = ["local1", "cloud1", "local2", "cloud2", "local3"]
-        let offline = NSError(domain: PHPhotosErrorDomain, code: PHPhotosError.Code.networkAccessRequired.rawValue)
+        let offline = NSError(domain: "CloudPhotoLibraryErrorDomain", code: 80,
+                              userInfo: [NSUnderlyingErrorKey: NSError(domain: NSURLErrorDomain, code: URLError.notConnectedToInternet.rawValue)])
+        let flaky = NSError(domain: PHPhotosErrorDomain, code: PHPhotosError.Code.networkError.rawValue)
         var store = DictionaryScanStore()
+        var stops: [ScanStop?] = []
         for run in 0..<5 {
-            simulateRun(photos, store: &store, now: start.addingTimeInterval(Double(run) * hour)) {
-                $0.hasPrefix("cloud") ? .failed("offline", ScanFailure(offline)) : .read(found: false)
-            }
+            stops.append(simulateRun(photos, store: &store, now: start.addingTimeInterval(Double(run) * hour)) {
+                switch $0 {
+                case "cloud1": .failed("offline", ScanFailure.imageLoad(offline))
+                case "cloud2": .failed("network", ScanFailure.imageLoad(flaky))
+                default: .read(found: false)
+                }
+            })
         }
-        #expect(store.rows["cloud1"]?.failedAttempts ?? 0 == 0)
-        #expect(store.rows["cloud2"]?.failedAttempts ?? 0 == 0)
-        #expect(store.rows["local1"]?.isFinished == true)
+        // Every run reads all the local photos and comes back later for the iCloud ones.
+        #expect(stops.allSatisfy { $0 == .paused(until: nil) })
         #expect(store.rows["local3"]?.isFinished == true)
-        // Back online, they're read.
-        simulateRun(photos, store: &store, now: start.addingTimeInterval(10 * hour)) { _ in .read(found: true) }
+        #expect(store.rows["cloud1"] == nil)
+        #expect(store.rows["cloud2"] == nil)
+        // Back online, they're read and the run finishes.
+        let last = simulateRun(photos, store: &store, now: start.addingTimeInterval(10 * hour)) { _ in .read(found: true) }
+        #expect(last == nil)
         #expect(store.rows["cloud2"]?.isFinished == true)
+    }
+
+    @Test func aRejectedKeyStopsTheScanWithoutUsingTries() {
+        var store = DictionaryScanStore()
+        let stop = simulateRun(["a", "b"], store: &store, now: start) { _ in
+            .failed("401", ScanFailure(ExtractionError.providerHTTP(status: 401, body: "")))
+        }
+        #expect(stop == .modelUnavailable)
+        #expect(store.rows.isEmpty)
     }
 
     @Test func rateLimitsResumeAtTheResetTime() {
@@ -142,8 +160,42 @@ struct ScanRetryTests {
     }
 }
 
+/// A paused scan starts again when something starts it, but automatic starts wait out a rate limit.
+struct ScanResumeTests {
+    private let now = Date(timeIntervalSince1970: 1_780_000_000)
+
+    @Test func anOutagePauseEndsOnTheNextStart() {
+        #expect(ScanResumePolicy.mayStart(requestedByPerson: false, rateLimitedUntil: nil, now: now))
+    }
+
+    @Test func automaticStartsWaitForTheRateLimitReset() {
+        let reset = now.addingTimeInterval(300)
+        #expect(!ScanResumePolicy.mayStart(requestedByPerson: false, rateLimitedUntil: reset, now: now))
+        #expect(ScanResumePolicy.mayStart(requestedByPerson: false, rateLimitedUntil: reset, now: reset))
+    }
+
+    @Test func aRetryThePersonAskedForNeverWaits() {
+        #expect(ScanResumePolicy.mayStart(requestedByPerson: true, rateLimitedUntil: now.addingTimeInterval(300), now: now))
+    }
+}
+
 /// Which errors are the photo's fault.
 struct ScanFailureTests {
+    @Test func networkTroubleLoadingAPhotoOnlySkipsIt() {
+        let wrapped = NSError(domain: "CloudPhotoLibraryErrorDomain", code: 80,
+                              userInfo: [NSUnderlyingErrorKey: NSError(domain: NSURLErrorDomain, code: URLError.notConnectedToInternet.rawValue)])
+        #expect(ScanFailure.imageLoad(wrapped) == .needsDownload)
+        #expect(ScanFailure.imageLoad(NSError(domain: PHPhotosErrorDomain, code: PHPhotosError.Code.networkError.rawValue)) == .needsDownload)
+        #expect(ScanFailure.imageLoad(URLError(.timedOut)) == .needsDownload)
+        #expect(ScanFailure.imageLoad(CancellationError()) == .cancelled)
+        #expect(ScanFailure.imageLoad(NSError(domain: PHPhotosErrorDomain, code: PHPhotosError.Code.invalidResource.rawValue)) == .counted)
+    }
+
+    @Test func aRejectedKeyIsNotThePhotosFault() {
+        #expect(ScanFailure(ExtractionError.providerHTTP(status: 401, body: "")) == .keyRejected)
+        #expect(ScanFailure(ExtractionError.providerHTTP(status: 403, body: "")) == .keyRejected)
+    }
+
     @Test func cancellationIsNotCounted() {
         #expect(ScanFailure(CancellationError()) == .cancelled)
         #expect(ScanFailure(URLError(.cancelled)) == .cancelled)

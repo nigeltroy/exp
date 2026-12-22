@@ -35,6 +35,10 @@ final class PhotoScanner: NSObject, PHPhotoLibraryChangeObserver {
     @ObservationIgnored private var isObservingLibrary = false
     /// Set when a retry is asked for mid-scan, so photos the run has already passed get read in another pass.
     @ObservationIgnored private var needsAnotherPass = false
+    /// Wakes a paused scan (see `schedulePause`).
+    @ObservationIgnored private var resumeTask: Task<Void, Never>?
+    /// A rate limit's reset time: automatic starts wait until then.
+    @ObservationIgnored private var rateLimitedUntil: Date?
     /// The user's Photos source switch (Preferences.photosEnabled). Off means no scanning, even with access.
     @ObservationIgnored var isEnabled: () -> Bool = { true }
     /// Settings › Home location, for photos with no location of their own or borrowed.
@@ -60,10 +64,17 @@ final class PhotoScanner: NSObject, PHPhotoLibraryChangeObserver {
         self.locationProvider = location
     }
 
-    /// Starts (or resumes) a scan if photo access allows it. Safe to call repeatedly.
-    func start() {
+    /// Starts (or resumes) a scan if photo access allows it. Safe to call repeatedly. A scan paused for an
+    /// outage starts again at once, except that automatic starts wait out a rate limit's reset time.
+    /// `requestedByPerson` is for starts the person asked for, such as retrying failed photos.
+    func start(requestedByPerson: Bool = false) {
         let access = PhotoAccess(PHPhotoLibrary.authorizationStatus(for: .readWrite))
         guard access.canScan, isEnabled(), task == nil, let container, let pipeline else { return }
+        guard ScanResumePolicy.mayStart(requestedByPerson: requestedByPerson, rateLimitedUntil: rateLimitedUntil, now: .now)
+        else { return }
+        resumeTask?.cancel()
+        resumeTask = nil
+        rateLimitedUntil = nil
         observeLibraryIfNeeded()
 
         task = Task { [weak self] in
@@ -71,12 +82,8 @@ final class PhotoScanner: NSObject, PHPhotoLibraryChangeObserver {
                 self.needsAnotherPass = false
                 let stop = await self.run(container: container, pipeline: pipeline)
                 if case .paused(let until) = stop {
-                    // An outage (offline, rate limit, provider down): resume by itself after a wait, so a scan
-                    // doesn't freeze while the app stays open. Foregrounding or a library change doesn't
-                    // restart it sooner, because this task is still running.
-                    let resumeAt = until ?? .now.addingTimeInterval(ScanRetryPolicy.pauseDelay)
-                    try? await Task.sleep(for: .seconds(max(30, resumeAt.timeIntervalSinceNow)))
-                    continue
+                    self.schedulePause(until: until)
+                    break
                 }
                 if !self.needsAnotherPass { break }
             }
@@ -84,8 +91,25 @@ final class PhotoScanner: NSObject, PHPhotoLibraryChangeObserver {
         }
     }
 
+    /// After an outage (offline, rate limit, provider down, iCloud photos that couldn't download): the scan
+    /// comes back by itself after the rate limit's reset time, or 5 minutes, so it doesn't freeze while the app
+    /// stays open. Anything that calls `start()` before then resumes it sooner (but not before a reset time).
+    private func schedulePause(until: Date?) {
+        rateLimitedUntil = until
+        let resumeAt = until ?? .now.addingTimeInterval(ScanRetryPolicy.pauseDelay)
+        resumeTask?.cancel()
+        resumeTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(max(30, resumeAt.timeIntervalSinceNow)))
+            guard !Task.isCancelled, let self else { return }
+            self.rateLimitedUntil = nil
+            self.start()
+        }
+    }
+
     /// Stops after the current photo (background time running out, or access revoked).
     func cancel() async {
+        resumeTask?.cancel()
+        resumeTask = nil
         task?.cancel()
         await task?.value
     }
@@ -139,10 +163,12 @@ final class PhotoScanner: NSObject, PHPhotoLibraryChangeObserver {
         }
 
         if stop == nil {
-            pass.finish(now: .now)
-            phase = .finished
+            stop = pass.finish(now: .now)
             currentDate = nil
-            processedCount = assets.count - pendingRetryCount(in: context, limitedTo: assets.count)
+            // iCloud photos skipped for now aren't done: they keep the bar short of the end and the scan comes
+            // back for them (`finish` returns a pause).
+            processedCount = assets.count - pendingRetryCount(in: context, limitedTo: assets.count) - pass.skippedForDownload
+            phase = stop == nil ? .finished : .idle
         } else if stop == .modelUnavailable {
             phase = .modelUnavailable
         } else {
@@ -158,7 +184,7 @@ final class PhotoScanner: NSObject, PHPhotoLibraryChangeObserver {
         guard let image else {
             // iCloud download failed (often offline) or the photo can't be decoded.
             return .failed("The photo couldn't be loaded" + (loadError.map { ": \($0)" } ?? ""),
-                           loadError.map { ScanFailure($0) } ?? .counted)
+                           loadError.map { ScanFailure.imageLoad($0) } ?? .counted)
         }
         do {
             let outcome = try await pipeline.process(
@@ -218,7 +244,7 @@ final class PhotoScanner: NSObject, PHPhotoLibraryChangeObserver {
         }
         try? context.save()
         refreshFailedCount()
-        if task != nil { needsAnotherPass = true } else { start() }
+        if task != nil { needsAnotherPass = true } else { start(requestedByPerson: true) }
     }
 
 
