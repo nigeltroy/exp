@@ -97,6 +97,20 @@ nonisolated enum ScanEstimate {
         return "about \(Int(hours.rounded())) h"
     }
 
+    /// How far back's alert: "exp. reads about 1,200 more photos, newest first. That takes about 1 h, and it keeps
+    /// going in the background." With a paid provider: " With Claude it costs about $4.80", and past what's left of
+    /// the limit ", more than the $1.20 left of your $5 monthly limit, so exp. pauses at the limit and carries on Jan 1".
+    static func goBackMessage(photos: Int, provider: AIProvider, cost: Double, left: Double?, limit: Double?,
+                              resetLabel: String) -> String {
+        var text = "exp. reads about \(count(photos)) more photos, newest first. That takes \(duration(photos: photos, secondsPerPhoto: Pricing.secondsPerPhoto(provider))), and it keeps going in the background."
+        guard provider.needsKey else { return text }
+        text += " With \(provider.displayName) it costs \(Money.about(cost))"
+        if let left, let limit, cost > left {
+            text += ", more than the \(Money.plain(left)) left of your \(Money.limit(limit)) monthly limit, so exp. pauses at the limit and carries on \(resetLabel)"
+        }
+        return text + "."
+    }
+
     /// "1,240", rounded to tens above 100 so the estimate doesn't look exact.
     static func count(_ photos: Int) -> String {
         let rounded = photos > 100 ? (photos + 5) / 10 * 10 : photos

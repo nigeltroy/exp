@@ -166,12 +166,16 @@ struct ReportSheet: View {
         if remove {
             let name = experience.name
             let snapshot = ExperienceSnapshot(experience)
+            // A rescan of the same photo won't add it again.
+            let removed = experience.removedFind
+            RemovedFindStore().remember(removed)
             context.delete(experience)
             try? context.save()
             model.toast = ToastMessage(text: "Thanks. \(name) was removed.") { [context, model] in
                 // Undo: the experience comes back and the report is forgotten.
                 context.insert(snapshot.restore())
                 context.delete(report)
+                RemovedFindStore().forget(removed)
                 try? context.save()
                 Task { await model.refreshPlans() }
             }

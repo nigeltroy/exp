@@ -267,6 +267,7 @@ struct ExperienceDetailView: View {
                     .foregroundStyle(Color.cobalt)
                     .accessibilityIdentifier("detail.report")
                 Button("Delete experience", role: .destructive) {
+                    RemovedFindStore().remember(experience.removedFind)  // A rescan won't bring it back.
                     context.delete(experience)
                     try? context.save()
                     Task { await model.refreshPlans() }

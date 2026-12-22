@@ -12,7 +12,10 @@ nonisolated enum ProviderHTTP {
     static let session: URLSession = {
         let configuration = URLSessionConfiguration.default
         configuration.timeoutIntervalForRequest = 90
-        configuration.waitsForConnectivity = true
+        // Offline, a request fails at once with notConnectedToInternet (`ScanFailure.offline`: stop, no try used).
+        // With waitsForConnectivity it would wait for a connection for up to timeoutIntervalForResource (7 days
+        // by default), so the scan or the "importing" card would hang instead.
+        configuration.waitsForConnectivity = false
         return URLSession(configuration: configuration)
     }()
 
@@ -75,6 +78,10 @@ nonisolated struct ClaudeExtractor: ExperienceExtractor {
             ],
             body: body
         )
+        if let usage = response["usage"] as? [String: Any] {
+            UsageSink.shared.report(.claude, TokenUsage(inputTokens: usage["input_tokens"] as? Int ?? 0,
+                                                        outputTokens: usage["output_tokens"] as? Int ?? 0))
+        }
         if response["stop_reason"] as? String == "refusal" { return [] }
         let blocks = response["content"] as? [[String: Any]] ?? []
         guard let text = blocks.first(where: { $0["type"] as? String == "text" })?["text"] as? String else {
@@ -106,6 +113,11 @@ nonisolated struct GeminiExtractor: ExperienceExtractor {
         ]
         let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(ProviderModels.gemini):generateContent")!
         let response = try await ProviderHTTP.post(url, headers: ["x-goog-api-key": apiKey], body: body)
+        if let usage = response["usageMetadata"] as? [String: Any] {
+            // Thinking tokens are billed as output.
+            let output = (usage["candidatesTokenCount"] as? Int ?? 0) + (usage["thoughtsTokenCount"] as? Int ?? 0)
+            UsageSink.shared.report(.gemini, TokenUsage(inputTokens: usage["promptTokenCount"] as? Int ?? 0, outputTokens: output))
+        }
         let candidates = response["candidates"] as? [[String: Any]] ?? []
         let partsOut = (candidates.first?["content"] as? [String: Any])?["parts"] as? [[String: Any]] ?? []
         guard let text = partsOut.compactMap({ $0["text"] as? String }).first else {
@@ -143,6 +155,10 @@ nonisolated struct OpenAIExtractor: ExperienceExtractor {
             headers: ["Authorization": "Bearer \(apiKey)"],
             body: body
         )
+        if let usage = response["usage"] as? [String: Any] {
+            UsageSink.shared.report(.openai, TokenUsage(inputTokens: usage["input_tokens"] as? Int ?? 0,
+                                                        outputTokens: usage["output_tokens"] as? Int ?? 0))
+        }
         let output = response["output"] as? [[String: Any]] ?? []
         let text = output
             .filter { $0["type"] as? String == "message" }

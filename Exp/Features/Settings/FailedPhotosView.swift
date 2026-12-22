@@ -7,6 +7,7 @@ struct FailedPhotosView: View {
     @Environment(PhotoScanner.self) private var scanner
     @Environment(AppModel.self) private var model
     @Environment(Preferences.self) private var preferences
+    @Environment(UsageLedger.self) private var usage
     /// Plain values, not the SwiftData rows: a row can be deleted (Skip, a photo gone from the library) while a
     /// list cell still holds it.
     @State private var rows: [FailedPhotoItem] = []
@@ -98,6 +99,7 @@ struct FailedPhotosView: View {
             }
             ToolbarItem(placement: onDone == nil ? .primaryAction : .topBarLeading) {
                 Button("Retry all") {
+                    guard !pausedAtLimit() else { return }
                     retry(rows.map(\.localIdentifier))
                     retryShares(shares.map(\.id))
                 }
@@ -154,7 +156,17 @@ struct FailedPhotosView: View {
         }
     }
 
+    /// At the monthly limit nothing is sent: say so instead of trying (the pipeline refuses too).
+    private func pausedAtLimit() -> Bool {
+        guard let until = usage.pausedUntil(for: preferences.aiProvider) else { return false }
+        let date = until.formatted(.dateTime.month(.wide).day())
+        let limit = usage.monthlyLimit.map { Money.limit($0) + " " } ?? ""
+        model.toast = ToastMessage(text: "Paused at your \(limit)limit. exp. carries on \(date), or raise the limit in Settings > Usage.")
+        return true
+    }
+
     private func retryShares(_ ids: [UUID]) {
+        guard !pausedAtLimit() else { return }
         model.retryShares(ids) { [model] names in
             guard let names else { return }
             model.toast = ToastMessage(text: Self.toastText(names))
@@ -169,6 +181,7 @@ struct FailedPhotosView: View {
     }
 
     private func retry(_ identifiers: [String]) {
+        guard !pausedAtLimit() else { return }
         scanner.retryNow(identifiers) { [model] _, result in
             // Every result, so a failed retry shows its new reason.
             reload()

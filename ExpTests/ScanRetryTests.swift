@@ -140,7 +140,7 @@ struct ScanRetryTests {
         let stop = simulateRun(["a", "b"], store: &store, now: start) { _ in
             .failed("401", ScanFailure(ExtractionError.providerHTTP(status: 401, body: "")))
         }
-        #expect(stop == .modelUnavailable)
+        #expect(stop == .keyRejected)
         #expect(store.rows.isEmpty)
     }
 

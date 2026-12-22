@@ -32,7 +32,7 @@ nonisolated enum ShareImportPolicy {
 
     static func decide(_ failure: ScanFailure, record: inout ShareRecord, now: Date) -> Decision {
         switch failure {
-        case .cancelled, .offline, .needsDownload, .keyRejected:
+        case .cancelled, .offline, .needsDownload, .keyRejected, .limitReached:
             return .keepAndStop
         case .transient:
             record.stops += 1

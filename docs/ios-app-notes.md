@@ -229,3 +229,53 @@ Design: canvas version 1797921980-a362, handoff `exp-design/handoffs/scanning-A-
 - Reset app cancels running retries, clears the card's dismissed counts and refreshes both failed counts.
 - UI tests can seed Couldn't read with `-uitest.seedFailed YES`: two failed photos (IDs in no library) and a shared
   photo and link that failed 3 times. `FailedItemsUITests` takes the PR's screenshots from it.
+
+
+
+
+## Cost, usage limit, pause, rescan and rejected key (design F)
+
+- `Pricing` keeps list prices per model (Claude Opus 5.5 $4/$20, Gemini 3.6 Flash $0.75/$3.75 until Dec 31, 2026 then
+  $1.50/$7.50, GPT-6 Luna $0.10/$0.50 per million tokens). Each remote response's `usage` is reported through
+  `UsageSink` to `UsageLedger`, which keeps per-month, per-provider tallies in UserDefaults.
+- Cost per photo is the running average re-priced at today's list price, seeded with a 1,600-in / 300-out photo.
+- The monthly limit ($5 by default, or none) pauses paid reading before the next photo; the Map shows "Paused at your
+  $5 limit" and raising the limit restarts the scan. Apple is never paused.
+- Settings › Reading photos: Read photos with (prices, Add key, a confirmation sheet for paid providers with an optional
+  rescan of photos with nothing found), Your API keys, Usage this month (after the first paid read), How far back,
+  Couldn’t read, and Rescan photos (a confirmation dialog for photos with nothing found or all photos).
+- A 401/403 (or Gemini's API_KEY_INVALID) stops the scan with `ScanStop.keyRejected`; the Map says "<Provider> didn’t
+  accept your key" with Check key and Use Apple until a photo is read or the provider changes.
+
+### Cost and rescan: review fixes
+
+- A rejected key (401, 403, Gemini's API_KEY_INVALID) is rethrown before the Apple fallback, so the scan stops and
+  the Map shows the key card (`ExperiencePipeline.fallsBackToApple`).
+- The monthly limit is checked in the pipeline before every paid request: scans, shared items and Retry. It throws
+  `ExtractionError.limitReached` (`ScanFailure.limitReached`): the scan stops, a share waits without using a try,
+  and a retry leaves the photo as it was. Couldn't read's Retry shows "Paused at your $5 limit. exp. carries on
+  January 1, or raise the limit in Settings > Usage." instead of trying (design: note under SFailedSheet).
+- `Outcome.hadFinds` records that a photo had experiences, even when all were already saved. That is what marks a
+  photo as "found", so "Photos with nothing found" doesn't re-read (and bill for) it. New finds are counted apart.
+- Removing through a report, or deleting, remembers the find's name and photos (`RemovedFindStore`, key
+  `removed.finds`). Reading the same photo again skips a find with a matching name. Undo forgets it.
+- How far back's alert adds the paid provider's cost and the over-limit sentence, and its time uses the provider's
+  speed (`ScanEstimate.goBackMessage`). Onboarding's estimate uses the provider's speed too.
+- Rescan counts and resets only photos still in the library (or visible with Selected photos), 200 at a time.
+- Remote requests no longer wait for connectivity: offline fails at once as `.offline`, so nothing hangs.
+- Reset app clears `usage.*` and `removed.finds`.
+- Apple stands in only for an error about the one request (`ScanFailure.counted`). Offline, a cancel, a rejected key,
+  the limit, timeouts, 429 and 5xx stop and resume with the chosen provider, so Apple never finishes photos the person
+  asked another provider to read.
+- A rescan ends with `startOrQueuePass`, so a scan that started during the reset reads the reset rows in another pass.
+- Shared items set the same key-rejected and limit state as photos (`noteShareStop`), and a read clears it. The paused
+  card counts both: "<n> photos and <m> shared items are left to read with <Provider>…" (note under TMapPaused).
+- Reset dates are written in full everywhere: "January 1".
+- Reset app resets the live `UsageLedger`. Rescan counts are worked out off the main actor.
+- An account out of credit stops like a rejected key (`ScanFailure.isOutOfCredit`): 402 from any provider, Claude's
+  400 "credit balance is too low" or usage-limit reached, OpenAI's 429 insufficient_quota or credit_balance_exhausted,
+  and Gemini's depleted prepayment credits. A plain 429 stays a rate limit.
+- `AppModel.resumeReading()` clears the key and limit stops, carries on the scan and reads waiting shared items. It
+  runs when the limit goes up, a key is replaced (Map or Your API keys), or the provider changes.
+- UI tests can seed cost screens with `-uitest.seedUsage YES` (placeholder keys, never real ones, and some Claude
+  and Gemini reading this month) and `-uitest.mapCard paused|keyRejected`. `CostUITests` takes the PR's screenshots.

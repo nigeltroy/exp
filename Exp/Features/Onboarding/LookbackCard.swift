@@ -49,7 +49,7 @@ struct LookbackCard: View {
     /// "About 1,240 photos · about 25 min"
     private var estimate: String {
         guard let photoCount else { return " " }
-        return "About \(ScanEstimate.count(photoCount)) photos · \(ScanEstimate.duration(photos: photoCount))"
+        return "About \(ScanEstimate.count(photoCount)) photos · \(ScanEstimate.duration(photos: photoCount, secondsPerPhoto: Pricing.secondsPerPhoto(preferences.aiProvider)))"
     }
 
     /// A new range restarts the read with the new window; photos already read are skipped.

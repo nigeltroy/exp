@@ -36,6 +36,20 @@ final class PhotoScanner: NSObject, PHPhotoLibraryChangeObserver {
     private(set) var isPersonRequested = false
     /// Photos in Settings › Couldn't read being tried again right now.
     private(set) var retrying: Set<String> = []
+    /// The provider that turned the key down; the Map says so until a photo is read or the provider changes.
+    private(set) var keyRejectedProvider: AIProvider?
+    /// Paid reading is paused at the monthly limit until this date (or a higher limit).
+    private(set) var limitPausedUntil: Date?
+    /// The total spend when this scan started, for "≈ $0.42 so far".
+    private(set) var spendAtScanStart = 0.0
+    /// Rescanning photos already read (Settings › Rescan photos): the Map says "Rescanning your photos".
+    private(set) var isRescanning = false
+    /// The provider reading photos now (Preferences.aiProvider).
+    @ObservationIgnored var provider: () -> AIProvider = { .apple }
+    /// When the month's limit stops paid reading, else nil (UsageLedger.pausedUntil).
+    @ObservationIgnored var limitReachedUntil: () -> Date? = { nil }
+    /// Everything spent so far (UsageLedger.totalSpend).
+    @ObservationIgnored var totalSpend: () -> Double = { 0 }
 
     @ObservationIgnored private var task: Task<Void, Never>?
     /// Every Retry asked for, each waiting for the one before (one photo at a time). Each removes itself when done.
@@ -98,6 +112,11 @@ final class PhotoScanner: NSObject, PHPhotoLibraryChangeObserver {
             while let self, !Task.isCancelled {
                 self.needsAnotherPass = false
                 let stop = await self.run(container: container, pipeline: pipeline)
+                if case .limitReached(let until) = stop {
+                    // Automatic starts wait for the new month; raising the limit starts it at once.
+                    self.rateLimitedUntil = until
+                    break
+                }
                 if case .paused(let until) = stop {
                     // A retry asked for during this run goes ahead now rather than waiting out the pause.
                     if self.needsAnotherPass { continue }
@@ -108,6 +127,7 @@ final class PhotoScanner: NSObject, PHPhotoLibraryChangeObserver {
             }
             self?.task = nil
             self?.isPersonRequested = false
+            self?.isRescanning = false
         }
     }
 
@@ -124,6 +144,21 @@ final class PhotoScanner: NSObject, PHPhotoLibraryChangeObserver {
             self.rateLimitedUntil = nil
             self.start()
         }
+    }
+
+    /// Shared items hit the same stops as photos: the Map says so even when no photo is waiting.
+    func noteShareStop(_ failure: ScanFailure, provider: AIProvider) {
+        switch failure {
+        case .keyRejected: keyRejectedProvider = provider
+        case .limitReached(let until): limitPausedUntil = until
+        default: break
+        }
+    }
+
+    /// A shared item was read: the key works and paid reading isn't paused.
+    func noteShareRead() {
+        keyRejectedProvider = nil
+        limitPausedUntil = nil
     }
 
     /// Reset app: stops every Couldn’t read retry and waits for them, so nothing is saved after it.
@@ -164,6 +199,8 @@ final class PhotoScanner: NSObject, PHPhotoLibraryChangeObserver {
         processedCount = settledBefore
         foundCount = 0
         clock.reset()
+        spendAtScanStart = totalSpend()
+        limitPausedUntil = nil
         phase = .scanning
 
         var pass = ScanPass(store: SwiftDataScanStore(context: context))
@@ -183,12 +220,23 @@ final class PhotoScanner: NSObject, PHPhotoLibraryChangeObserver {
                 if Task.isCancelled { stop = .cancelled; break batches }
                 // Read already, given up on, or failed too recently to try again yet.
                 guard pass.shouldRead(asset.localIdentifier, now: .now) else { continue }
+                if let until = limitReachedUntil() {
+                    // Never paused with Apple: `limitReachedUntil` is nil for it.
+                    limitPausedUntil = until
+                    stop = .limitReached(until: until)
+                    break batches
+                }
                 currentDate = asset.creationDate
 
                 let started = Date.now
                 let outcome = await read(asset, locations: locations, pipeline: pipeline, context: context).outcome
-                if case .read = outcome { clock.record(Date.now.timeIntervalSince(started)) }
+                if case .read = outcome {
+                    clock.record(Date.now.timeIntervalSince(started))
+                    keyRejectedProvider = nil
+                }
+                if case .failed(_, .keyRejected) = outcome { keyRejectedProvider = provider() }
                 stop = pass.handle(asset.localIdentifier, outcome, cancelled: Task.isCancelled, now: .now)
+                if case .limitReached(let until) = stop { limitPausedUntil = until }
                 // A failure's row may be written a few photos later (`FailureStreak`): note who was asked until then.
                 if case .failed(_, let failure) = outcome, ManualRetryPolicy.notesProvider(for: failure) {
                     failedProviders[asset.localIdentifier] = pipeline.activeProvider.rawValue
@@ -246,7 +294,8 @@ final class PhotoScanner: NSObject, PHPhotoLibraryChangeObserver {
                 home: homeLocation(),
                 into: context
             )
-            return ReadResult(outcome: .read(found: outcome.found), newNames: outcome.newExperiences.map(\.name))
+            // `hadFinds`, not `found`: a photo whose finds were all saved already isn't "nothing found".
+            return ReadResult(outcome: .read(found: outcome.hadFinds), newNames: outcome.newExperiences.map(\.name))
         } catch ExtractionError.modelUnavailable {
             return ReadResult(outcome: .modelUnavailable)
         } catch {
@@ -283,6 +332,65 @@ final class PhotoScanner: NSObject, PHPhotoLibraryChangeObserver {
         failedCount = (try? context.fetchCount(descriptor)) ?? 0
     }
 
+    // MARK: Rescan
+
+    enum RescanScope: Sendable {
+        /// Photos read with nothing found.
+        case nothingFound
+        /// Every photo read.
+        case all
+    }
+
+    /// Photos a rescan of this scope would read again: rows whose photo is still in the library (or visible
+    /// with Selected photos), so the estimate and the progress bar only count what will be read.
+    /// The library checks run off the main actor.
+    func rescanCount(_ scope: RescanScope) async -> Int {
+        guard let context = container?.mainContext else { return 0 }
+        let identifiers = Self.rescanIdentifiers(scope, in: context)
+        return await Task.detached {
+            identifiers.chunked(by: Self.rescanBatch).reduce(0) { total, batch in
+                total + RescanPolicy.resettable(batch, existing: Self.existing(batch)).count
+            }
+        }.value
+    }
+
+    /// Settings › Rescan photos: reads these photos again with the current provider. Experiences stay; new
+    /// ones are added, repeats merge, and removed or deleted ones stay away (`RemovedFinds`). Never automatic.
+    /// Rows are reset a batch at a time.
+    func rescan(_ scope: RescanScope) async {
+        guard let context = container?.mainContext else { return }
+        await cancel()
+        for batch in Self.rescanIdentifiers(scope, in: context).chunked(by: Self.rescanBatch) {
+            let keep = Set(RescanPolicy.resettable(batch, existing: Self.existing(batch)))
+            let descriptor = FetchDescriptor<ScannedPhoto>(predicate: #Predicate { batch.contains($0.localIdentifier) })
+            for row in (try? context.fetch(descriptor)) ?? [] where keep.contains(row.localIdentifier) {
+                row.isFinished = false
+                row.failedAttempts = 0
+                row.interruptions = 0
+                row.lastError = nil
+                row.scannedAt = .distantPast
+            }
+            try? context.save()
+            await Task.yield()
+        }
+        // A scan may have started during the reset (foreground, library change, a new provider): it then reads
+        // the reset rows in another pass.
+        startOrQueuePass()
+        isRescanning = task != nil
+    }
+
+    private nonisolated static let rescanBatch = 200
+
+    /// The identifiers in a rescan's scope, read first so resetting rows can't shift a paged fetch.
+    private static func rescanIdentifiers(_ scope: RescanScope, in context: ModelContext) -> [String] {
+        var descriptor: FetchDescriptor<ScannedPhoto> = switch scope {
+        case .nothingFound: FetchDescriptor(predicate: #Predicate { $0.isFinished && !$0.foundExperience })
+        case .all: FetchDescriptor(predicate: #Predicate { $0.isFinished })
+        }
+        descriptor.propertiesToFetch = [\.localIdentifier]
+        return ((try? context.fetch(descriptor)) ?? []).map(\.localIdentifier)
+    }
+
     /// Photos deleted from the library leave Couldn’t read, so its count and its list agree.
     private func pruneGoneFailedPhotos(in context: ModelContext) {
         let limit = ScanRetryPolicy.maxAttempts
@@ -309,6 +417,7 @@ final class PhotoScanner: NSObject, PHPhotoLibraryChangeObserver {
 
     /// Which of these photos are still in the library, in one fetch.
     private nonisolated static func existing(_ identifiers: [String]) -> Set<String> {
+        guard PhotoAccess(PHPhotoLibrary.authorizationStatus(for: .readWrite)).canScan else { return [] }
         var found = Set<String>()
         PHAsset.fetchAssets(withLocalIdentifiers: identifiers, options: nil).enumerateObjects { asset, _, _ in
             found.insert(asset.localIdentifier)
@@ -539,10 +648,11 @@ struct SwiftDataScanStore: ScanRecordStore {
 
 #if DEBUG
 extension PhotoScanner {
-    /// UI tests (`-uitest.scanCard scanning`): the Map's scan card mid-scan, with time left, without reading
-    /// anything. 120 of 1,240 photos, now on March, 20 photos timed at 1.2 s.
-    func seedScanningForUITests() {
+    /// UI tests (`-uitest.scanCard scanning|rescanning`): the Map's scan card mid-scan, with time left, without
+    /// reading anything. 120 of 1,240 photos, now on March, 20 photos timed at 1.2 s.
+    func seedScanningForUITests(rescanning: Bool = false) {
         phase = .scanning
+        isRescanning = rescanning
         isPersonRequested = true
         totalCount = 1_240
         processedCount = 120

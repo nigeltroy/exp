@@ -109,6 +109,8 @@ nonisolated enum ExtractionError: Error {
     case badResponse(String)
     /// The provider answered with an error status (429 rate limit, 5xx outage, 401 bad key…).
     case providerHTTP(status: Int, body: String)
+    /// This month's spend reached the limit: no paid request is sent until this date or a higher limit.
+    case limitReached(until: Date)
 }
 
 /// Shared prompt text so every provider is asked the same thing.

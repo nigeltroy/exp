@@ -1,0 +1,78 @@
+import XCTest
+
+/// Cost and rescan screens with seeded usage and placeholder keys (never real ones): Read photos with and its
+/// prices, the switch sheet, Usage, the Rescan dialog, and the Map's paused and key cards. Screens for the PR.
+final class CostUITests: XCTestCase {
+    private func launch(_ extra: [String] = []) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments += ["-onboarding.completed", "YES", "-uitest.seedExperiences", "YES", "-uitest.seedUsage", "YES",
+                                "-ai.provider", "claude",
+                                // Photos off: on a simulator that already has full access, a scan would send them
+                                // to Anthropic with the placeholder key.
+                                "-sources.photos", "NO"] + extra
+        app.launch()
+        return app
+    }
+
+    func testProviderUsageAndRescanScreens() throws {
+        let app = launch()
+        app.tabBars.buttons["Settings"].tap()
+        let readWith = app.buttons.containing(NSPredicate(format: "label BEGINSWITH 'Read photos with'")).firstMatch
+        for _ in 0..<4 where !readWith.isHittable { app.swipeUp() }
+        attach(app, "Settings – reading photos")
+        readWith.tap()
+        XCTAssertTrue(app.buttons["provider.gemini"].waitForExistence(timeout: 3))
+        attach(app, "Read photos with – prices")
+        app.buttons["provider.gemini"].tap()
+        let confirm = app.buttons["switch.confirm"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 3), "Switching to a paid provider asks first")
+        attach(app, "Switch to Gemini")
+        app.swipeDown(velocity: .fast)
+        XCTAssertTrue(confirm.waitForNonExistence(timeout: 3))
+        app.navigationBars.buttons.firstMatch.tap()
+
+        let usageRow = app.buttons["settings.usage"]
+        for _ in 0..<4 where !usageRow.isHittable { app.swipeUp() }
+        XCTAssertTrue(usageRow.exists, "Usage shows once a paid provider has read photos")
+        usageRow.tap()
+        XCTAssertTrue(app.buttons["usage.limit"].waitForExistence(timeout: 3))
+        attach(app, "Usage")
+        app.navigationBars.buttons.firstMatch.tap()
+
+        let rescan = app.buttons["settings.rescan"]
+        for _ in 0..<4 where !rescan.isHittable { app.swipeUp() }
+        rescan.tap()
+        let cancel = app.buttons["Cancel"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5), "Rescan asks which photos")
+        attach(app, "Rescan photos – dialog")
+        cancel.tap()
+    }
+
+    func testMapPausedAtTheLimit() throws {
+        let app = launch(["-uitest.mapCard", "paused"])
+        app.tabBars.buttons["Map"].tap()
+        XCTAssertTrue(app.buttons["map.paused.limit"].waitForExistence(timeout: 8), "The Map shows the paused card")
+        attach(app, "Map – paused at the limit")
+    }
+
+    func testMapKeyRejected() throws {
+        let app = launch(["-uitest.mapCard", "keyRejected"])
+        app.tabBars.buttons["Map"].tap()
+        XCTAssertTrue(app.buttons["map.key.check"].waitForExistence(timeout: 8), "The Map shows the key card")
+        attach(app, "Map – key turned down")
+    }
+
+    func testMapRescanning() throws {
+        let app = launch(["-uitest.scanCard", "rescanning"])
+        app.tabBars.buttons["Map"].tap()
+        XCTAssertTrue(app.staticTexts["Rescanning your photos"].waitForExistence(timeout: 8))
+        attach(app, "Map – rescanning, with the cost so far")
+    }
+
+    private func attach(_ app: XCUIApplication, _ name: String) {
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+}

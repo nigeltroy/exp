@@ -44,6 +44,13 @@ nonisolated struct AppleExtractor: ExperienceExtractor {
     }
 
     func extract(from input: ExtractionInput) async throws -> [ExtractedExperience] {
+        let found = try await read(input)
+        // Free, but counted by provider on the Usage page.
+        UsageSink.shared.report(.apple, TokenUsage(inputTokens: 0, outputTokens: 0))
+        return found
+    }
+
+    private func read(_ input: ExtractionInput) async throws -> [ExtractedExperience] {
         guard Self.isAvailable else { throw ExtractionError.modelUnavailable }
 
         let prompt = ExtractionPrompt.userPrompt(for: input)

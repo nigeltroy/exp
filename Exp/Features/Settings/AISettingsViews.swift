@@ -1,23 +1,28 @@
 import SwiftUI
 
-/// Settings › Read photos with: Apple, or any provider that has a key.
+/// Settings › Read photos with: Apple (free, on the iPhone) or a provider billed to the person's key, with what
+/// each costs. Choosing a paid provider asks first (`ProviderSwitchSheet`).
 struct ProviderPickerView: View {
     @Environment(Preferences.self) private var preferences
+    @Environment(UsageLedger.self) private var usage
+    @State private var addingKey: AIProvider?
+    @State private var switching: AIProvider?
+    @State private var version = 0
 
     var body: some View {
         List {
             Section {
                 ForEach(AIProvider.allCases) { provider in
-                    let available = !provider.needsKey || KeychainStore.shared.hasKey(for: provider)
+                    let hasKey = version >= 0 && (!provider.needsKey || KeychainStore.shared.hasKey(for: provider))
                     Button {
-                        preferences.aiProvider = provider
+                        choose(provider, hasKey: hasKey)
                     } label: {
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(provider.displayName)
                                     .font(.bodyMedium)
                                     .foregroundStyle(Color.ink)
-                                Text(provider == .apple ? "Reads photos on your iPhone" : (available ? "Photos are sent to \(provider.displayName) to be read" : "Add a key first"))
+                                Text(subtitle(for: provider))
                                     .font(.captionSmall)
                                     .foregroundStyle(Color.muted)
                             }
@@ -26,29 +31,160 @@ struct ProviderPickerView: View {
                                 Image(systemName: "checkmark")
                                     .font(.system(size: 15, weight: .semibold))
                                     .foregroundStyle(Color.cobalt)
+                            } else if !hasKey {
+                                Text("Add key")
+                                    .font(.body(15, relativeTo: .subheadline))
+                                    .foregroundStyle(Color.cobalt)
                             }
                         }
                         .contentShape(.rect)
                     }
                     .buttonStyle(.plain)
-                    .disabled(!available)
-                    .opacity(available ? 1 : 0.45)
                     .accessibilityAddTraits(preferences.aiProvider == provider ? .isSelected : [])
+                    .accessibilityIdentifier("provider.\(provider.rawValue)")
                 }
             } footer: {
-                SectionFooter("Apple’s built-in AI works locally. With another provider, each photo exp. reads is sent to that provider using your key.")
+                SectionFooter("Apple reads photos on your iPhone for free. Other providers bill your key; prices are estimates from each provider’s list price. Switching doesn’t read old photos again. To do that, use Rescan photos.")
             }
         }
         .scrollContentBackground(.hidden)
         .background(Color.groupedBackground)
         .navigationTitle("Read photos with")
         .navigationBarTitleDisplayMode(.inline)
+        .sheet(item: $addingKey) { provider in
+            APIKeyEditor(provider: provider, hasKey: false) { newKey in
+                guard let newKey else { return }
+                try? KeychainStore.shared.setKey(newKey, for: provider)
+                version += 1
+                // With the key in, carry on to the switch.
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(450))
+                    switching = provider
+                }
+            }
+        }
+        .sheet(item: $switching) { provider in
+            ProviderSwitchSheet(provider: provider)
+        }
+    }
+
+    /// "On your iPhone · Free", "Sent to Anthropic · about $1.24 per 100 photos"
+    private func subtitle(for provider: AIProvider) -> String {
+        guard provider.needsKey else { return "On your iPhone · Free" }
+        return "Sent to \(Pricing.company(provider)) · \(Money.about(usage.costPerPhoto(provider) * 100)) per 100 photos"
+    }
+
+    private func choose(_ provider: AIProvider, hasKey: Bool) {
+        guard provider != preferences.aiProvider else { return }
+        if !hasKey { addingKey = provider }
+        else if provider.needsKey { switching = provider }
+        else { preferences.aiProvider = provider }
+    }
+}
+
+/// "Read photos with Claude?": what it costs, and an optional rescan of photos with nothing found.
+struct ProviderSwitchSheet: View {
+    let provider: AIProvider
+
+    @Environment(Preferences.self) private var preferences
+    @Environment(UsageLedger.self) private var usage
+    @Environment(PhotoScanner.self) private var scanner
+    @Environment(\.dismiss) private var dismiss
+    @State private var alsoRescan = false
+    @State private var monthlyPhotos: Int?
+    @State private var monthlyLoaded = false
+    @State private var nothingFound = 0
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Read photos with \(provider.displayName)?")
+                .font(.body(22, weight: .semibold, relativeTo: .title2))
+                .foregroundStyle(Color.ink)
+            Text("New photos are sent to \(Pricing.company(provider)) and billed to your \(provider.displayName) key. Photos already read stay as they are.")
+                .font(.body(15, relativeTo: .subheadline))
+                .foregroundStyle(Color.slate)
+                .fixedSize(horizontal: false, vertical: true)
+            VStack(spacing: 0) {
+                row("Each 100 photos", Money.approx(perPhoto * 100))
+                Divider().padding(.leading, 16)
+                // Left out when the library can't be counted.
+                if !(monthlyLoaded && monthlyPhotos == nil) {
+                    row("New photos a month", monthlyPhotos.map { "about \(ScanEstimate.count($0)) · \(Money.approx(Double($0) * perPhoto))" } ?? "…")
+                    Divider().padding(.leading, 16)
+                }
+                Toggle(isOn: $alsoRescan) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Also rescan photos with nothing found").font(.bodyMedium).foregroundStyle(Color.ink)
+                        Text("\(ScanEstimate.count(nothingFound)) photos · \(Money.approx(rescanCost)) · \(ScanEstimate.duration(photos: nothingFound, secondsPerPhoto: Pricing.secondsPerPhoto(provider)))")
+                            .font(.captionSmall)
+                            .foregroundStyle(Color.muted)
+                    }
+                }
+                .tint(.cobalt)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .accessibilityIdentifier("switch.rescan")
+            }
+            .background(.white, in: .rect(cornerRadius: 16, style: .continuous))
+            if alsoRescan, let left = usage.leftThisMonth(), let limit = usage.monthlyLimit, rescanCost > left {
+                Text("That’s more than the \(Money.plain(left)) left of your \(Money.limit(limit)) monthly limit. exp. pauses at the limit and carries on \(usage.nextResetLabel()). You can change the limit in Settings › Usage.")
+                    .font(.caption)
+                    .foregroundStyle(Color.alertOrange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+            Button("Use \(provider.displayName)") { confirm() }
+                .buttonStyle(.primary)
+                .accessibilityIdentifier("switch.confirm")
+            Button("Cancel") { dismiss() }
+                .font(.body(16, weight: .semibold, relativeTo: .callout))
+                .foregroundStyle(Color.cobalt)
+                .frame(maxWidth: .infinity, minHeight: 44)
+        }
+        .padding(24)
+        .background(Color.groupedBackground)
+        .presentationDetents([.height(alsoRescan ? 560 : 520)])
+        .presentationCornerRadius(38)
+        .presentationBackground(Color.groupedBackground)
+        .task {
+            monthlyPhotos = await Task.detached { Self.averageMonthlyPhotos() }.value
+            monthlyLoaded = true
+            nothingFound = await scanner.rescanCount(.nothingFound)
+        }
+    }
+
+    private var perPhoto: Double { usage.costPerPhoto(provider) }
+    private var rescanCost: Double { Double(nothingFound) * perPhoto }
+
+    private func row(_ title: String, _ value: String) -> some View {
+        HStack {
+            Text(title).font(.bodyMedium).foregroundStyle(Color.ink)
+            Spacer()
+            Text(value).font(.body(15, relativeTo: .subheadline)).foregroundStyle(Color.slate)
+        }
+        .padding(.horizontal, 16)
+        .frame(minHeight: 48)
+    }
+
+    private func confirm() {
+        preferences.aiProvider = provider
+        let rescan = alsoRescan
+        dismiss()
+        if rescan { Task { await scanner.rescan(.nothingFound) } }
+    }
+
+    /// New photos a month, averaged over the last 3 months.
+    /// Nil when exp. can't read the library.
+    nonisolated static func averageMonthlyPhotos() -> Int? {
+        let since = Calendar.current.date(byAdding: .month, value: -3, to: .now) ?? .now
+        return PhotoScanner.photoCount(since: since).map { $0 / 3 }
     }
 }
 
 /// Settings › Your API keys: add, replace or remove a Claude, Gemini or OpenAI key. Stored in the Keychain.
 struct APIKeysView: View {
-    var onChange: () -> Void = {}
+    /// Called with the provider whose key changed.
+    var onChange: (AIProvider) -> Void = { _ in }
 
     @Environment(Preferences.self) private var preferences
     @State private var editing: AIProvider?
@@ -96,7 +232,7 @@ struct APIKeysView: View {
                     remove(provider)
                 }
                 version += 1
-                onChange()
+                onChange(provider)
             }
         }
     }
@@ -105,11 +241,11 @@ struct APIKeysView: View {
         try? KeychainStore.shared.removeKey(for: provider)
         if preferences.aiProvider == provider { preferences.aiProvider = .apple }
         version += 1
-        onChange()
+        onChange(provider)
     }
 }
 
-private struct APIKeyEditor: View {
+struct APIKeyEditor: View {
     let provider: AIProvider
     let hasKey: Bool
     /// A key to save, or nil to remove the existing one.

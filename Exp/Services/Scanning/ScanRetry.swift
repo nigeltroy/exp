@@ -39,12 +39,16 @@ nonisolated enum ScanFailure: Equatable {
     case transient(retryAfter: Date?)
     /// The provider turned the key down (401, 403): every photo would fail. Stop like "model unavailable".
     case keyRejected
+    /// The monthly limit was reached before sending: stop until this date, without using a try.
+    case limitReached(until: Date)
     /// Something about this photo: counts as one of its tries.
     case counted
 
     init(_ error: any Error) {
         if error is CancellationError { self = .cancelled; return }
+        if case let ExtractionError.limitReached(until) = error { self = .limitReached(until: until); return }
         if case let ExtractionError.providerHTTP(status, body) = error {
+            if Self.isOutOfCredit(status: status, body: body) { self = .keyRejected; return }
             switch status {
             case 401, 403: self = .keyRejected
             // Gemini answers a bad key with 400 and the reason API_KEY_INVALID.
@@ -69,6 +73,19 @@ nonisolated enum ScanFailure: Equatable {
             nsError = current.userInfo[NSUnderlyingErrorKey] as? NSError
         }
         self = .counted
+    }
+
+    /// The account can't pay: retrying won't help, and Apple mustn't read the library instead. The Map's key card
+    /// says "out of credit". 402 from any provider; Claude's 400 "credit balance is too low" or a spend limit
+    /// reached; OpenAI's 429 insufficient_quota or credit_balance_exhausted; Gemini's depleted prepayment credits.
+    /// A plain 429 stays a rate limit.
+    static func isOutOfCredit(status: Int, body: String) -> Bool {
+        if status == 402 { return true }
+        guard status == 400 || status == 429 else { return false }
+        let text = body.lowercased()
+        let markers = ["credit balance is too low", "billing_error", "insufficient_quota", "credit_balance_exhausted",
+                       "prepayment credits are depleted", "reached your specified api usage limits"]
+        return markers.contains { text.contains($0) }
     }
 
     /// For an error loading the photo itself from PhotoKit: any network trouble means this one is only in
@@ -173,6 +190,8 @@ nonisolated enum ManualRetryPolicy {
             record.lastError = nil
             record.interruptions = 0
             record.scannedAt = now
+        case .failed(_, .limitReached), .failed(_, .cancelled):
+            break  // Nothing was asked: the photo stays as it was.
         case .failed(let message, _):
             record.lastError = message
             record.scannedAt = now
@@ -221,6 +240,20 @@ nonisolated struct FailedNoticeState: Equatable {
     }
 }
 
+/// Settings › Rescan photos.
+nonisolated enum RescanPolicy {
+    /// Only photos still in the library are read again; the rest would stay unfinished and keep the bar short.
+    static func resettable(_ identifiers: [String], existing: Set<String>) -> [String] {
+        identifiers.filter(existing.contains)
+    }
+}
+
+extension Array {
+    nonisolated func chunked(by size: Int) -> [[Element]] {
+        stride(from: 0, to: count, by: size).map { Array(self[$0..<Swift.min($0 + size, count)]) }
+    }
+}
+
 /// What one photo's read came to.
 nonisolated enum PhotoOutcome: Equatable {
     case read(found: Bool)
@@ -234,6 +267,10 @@ nonisolated enum ScanStop: Equatable {
     case modelUnavailable
     /// An outage: resume at this time (or after `ScanRetryPolicy.pauseDelay` when nil).
     case paused(until: Date?)
+    /// The provider turned the key down (401, 403): stop until the key works or the provider changes.
+    case keyRejected
+    /// This month's spend reached the limit: paid reading waits until this date or a higher limit.
+    case limitReached(until: Date)
 }
 
 /// The decisions of one scan run, photo by photo, kept apart from PhotoKit so they can be tested over
@@ -290,7 +327,9 @@ struct ScanPass<Store: ScanRecordStore> {
                 skippedForDownload += 1
                 return nil
             case .keyRejected:
-                return .modelUnavailable
+                return .keyRejected
+            case .limitReached(let until):
+                return .limitReached(until: until)
             case .transient(let retryAfter):
                 if interrupt(localIdentifier, message: message, now: now) { return nil }
                 return .paused(until: retryAfter)
