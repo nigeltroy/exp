@@ -168,7 +168,7 @@ nonisolated enum PlaceResolver {
 
         if !name.isEmpty {
             for anchor in anchors {
-                if let place = await searchPlace(query, named: name, around: anchor, keepsIdentifier: true) { return place }
+                if let place = await searchPlace(query, named: name, around: anchor) { return place }
             }
         }
         guard !address.isEmpty else { return nil }
@@ -177,7 +177,7 @@ nonisolated enum PlaceResolver {
         for anchor in anchors {
             if let place = await searchVenue(address, named: venue, around: anchor) { return place }
         }
-        if !name.isEmpty, let place = await searchPlace(query, named: name, around: nil, keepsIdentifier: true) { return place }
+        if !name.isEmpty, let place = await searchPlace(query, named: name, around: nil) { return place }
         if let place = await searchVenue(address, named: venue, around: nil) { return place }
         // The address alone: right street, though not a known place on the map.
         for anchor in anchors {
@@ -202,13 +202,13 @@ nonisolated enum PlaceResolver {
     }
 
     /// The point of interest that is `name` (`NameMatch.bestResult`).
-    private static func searchPlace(_ query: String, named name: String, around location: CLLocation?, keepsIdentifier: Bool) async -> Place? {
+    private static func searchPlace(_ query: String, named name: String, around location: CLLocation?) async -> Place? {
         let items = await search(query, types: .pointOfInterest, around: location)
         guard let index = NameMatch.bestResult(items.map { $0.name ?? "" }, readName: name) else { return nil }
         let item = items[index]
         return Place(coordinate: item.location.coordinate,
                      address: item.address?.shortAddress ?? item.address?.fullAddress,
-                     identifier: keepsIdentifier ? item.identifier?.rawValue : nil)
+                     identifier: item.identifier?.rawValue)
     }
 
     private static func searchAddress(_ address: String, around location: CLLocation?) async -> Place? {
