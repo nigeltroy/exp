@@ -28,6 +28,7 @@
     "CostUITests/testProviderUsageAndRescanScreens": ["SettingsTab", "ProviderPickerView", "ProviderSwitchSheet", "UsageView"],
     "PhotoTaggingUITests/testTaggingOnePhoto": ["SettingsTab", "TagPhotosView", "PhotoTagPage", "PhotoTagPanel"],
     "PhotoTaggingUITests/testMarkingSeveralAndExporting": ["SettingsTab", "TagPhotosView", "TagExportSheet", "ToastOverlay"],
+    "PhotoTaggingUITests/testUncheckedPhotoAndFailedExport": ["SettingsTab", "TagPhotosView", "PhotoTagPage", "PhotoTagPanel", "TagExportSheet"],
     "PhotoTaggingUITests/testPanelInExperienceDetailFollowsTheSwitch": ["SettingsTab", "TodoTab", "ExperienceDetailView", "PhotoTagPanel"],
 
     "CostUITests/testMapPausedAtTheLimit": ["MapTab"],

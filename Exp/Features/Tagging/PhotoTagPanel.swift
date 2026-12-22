@@ -78,6 +78,7 @@ struct PhotoTagPanel: View {
                 verdictPicker
             }
             .listRowInsets(EdgeInsets(top: 14, leading: 12, bottom: 12, trailing: 12))
+            .onAppear { _ = KeyboardWatcher.shared }
             // On one row, not on the sections: a modifier on several sections runs once for each.
             // Again once the photo has been worked out, or a scan has read it.
             .task(id: stage) {
@@ -383,10 +384,30 @@ private struct RowAboveKeyboard: UIViewRepresentable {
     func updateUIView(_ view: RowTracker, context: Context) { view.isTyping = isTyping }
 }
 
+/// Where the keyboard is. Watching from when the panel shows, because a row added while the keyboard is already up (from
+/// Notes, say) may not be told.
+private final class KeyboardWatcher: NSObject {
+    static let shared = KeyboardWatcher()
+    /// In screen coordinates; nil when the keyboard is down.
+    private(set) var frame: CGRect?
+
+    override private init() {
+        super.init()
+        let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(shown), name: UIResponder.keyboardWillShowNotification, object: nil)
+        center.addObserver(self, selector: #selector(shown), name: UIResponder.keyboardDidShowNotification, object: nil)
+        center.addObserver(self, selector: #selector(hidden), name: UIResponder.keyboardWillHideNotification, object: nil)
+    }
+
+    @objc private func shown(_ notification: Notification) {
+        frame = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect
+    }
+
+    @objc private func hidden() { frame = nil }
+}
+
 private final class RowTracker: UIView {
     private static let gap: CGFloat = 16
-    /// In screen coordinates; nil when the keyboard is down.
-    private var keyboard: CGRect?
 
     var isTyping = false {
         didSet { if isTyping, !oldValue { scrollSoon() } }
@@ -395,20 +416,12 @@ private final class RowTracker: UIView {
     init() {
         super.init(frame: .zero)
         isUserInteractionEnabled = false
-        let center = NotificationCenter.default
-        center.addObserver(self, selector: #selector(keyboardShown), name: UIResponder.keyboardDidShowNotification, object: nil)
-        center.addObserver(self, selector: #selector(keyboardHidden), name: UIResponder.keyboardWillHideNotification, object: nil)
+        _ = KeyboardWatcher.shared
+        NotificationCenter.default.addObserver(self, selector: #selector(scrollSoon), name: UIResponder.keyboardDidShowNotification, object: nil)
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) isn't used") }
-
-    @objc private func keyboardShown(_ notification: Notification) {
-        keyboard = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect
-        scrollSoon()
-    }
-
-    @objc private func keyboardHidden() { keyboard = nil }
 
     override func layoutSubviews() {
         super.layoutSubviews()
@@ -416,13 +429,13 @@ private final class RowTracker: UIView {
     }
 
     /// Once the list has laid out the change that caused this.
-    private func scrollSoon() {
-        guard isTyping, keyboard != nil else { return }
+    @objc private func scrollSoon() {
+        guard isTyping else { return }
         DispatchQueue.main.async { [weak self] in self?.scroll() }
     }
 
     private func scroll() {
-        guard isTyping, let keyboard, let window,
+        guard isTyping, let keyboard = KeyboardWatcher.shared.frame, let window,
               let cell = firstSuperview(of: UICollectionViewCell.self),
               let list = firstSuperview(of: UIScrollView.self), !list.isTracking else { return }
         let row = cell.convert(cell.bounds, to: window)

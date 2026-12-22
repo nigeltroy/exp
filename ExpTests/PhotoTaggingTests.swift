@@ -275,7 +275,7 @@ struct PhotoTaggingTests {
     private func jsonPhotos(_ sources: [TagExportSource], location: TagExportFile.Location? = nil) throws -> [[String: Any]] {
         let file = TagExportFile(app: .init(version: "1.0", build: "1", exportedAt: ""), prompt: ExtractionPrompt.instructions,
                                  categories: ExtractedExperience.categories,
-                                 photos: sources.enumerated().map { $1.photo(id: "000\($0 + 1)", image: nil, location: location) })
+                                 photos: sources.enumerated().map { $1.photo(id: "000\($0 + 1)", image: nil, location: location, includesLocation: location != nil) })
         let object = try #require(try JSONSerialization.jsonObject(with: file.json()) as? [String: Any])
         #expect(object["format"] as? Int == 1)
         return try #require(object["photos"] as? [[String: Any]])
@@ -328,6 +328,44 @@ struct PhotoTaggingTests {
         #expect(you(reported)["verdict"] is NSNull)
         #expect(((reported["reports"] as? [[String: Any]])?.first?["reason"] as? String) == "category")
         #expect(tagging.exportSources(onlyUnshared: true, reports: false, context: context).count == 2)
+    }
+
+    /// Photos read before the mode was on have no reply to export, only the saved experience.
+    @Test func savedAddressesNeedPlaces() throws {
+        let kiln = Experience(name: "Kiln", summary: "Coffee", category: .shop, address: "12 Found In Maps Street",
+                              source: .photo, sourceAssetID: "first")
+        kiln.moreSourceAssetIDs = ["second"]
+        context.insert(kiln)
+        try context.save()
+        tagging.setCategory(.cafe, of: kiln, in: "first")
+        tagging.edit("second") { $0.verdict = .keep }
+        let sources = tagging.exportSources(onlyUnshared: true, reports: false, context: context)
+        #expect(sources.count == 2)
+
+        func found(_ photos: [[String: Any]]) -> [[String: Any]] {
+            photos.compactMap { $0["exp"] as? [String: Any] }.compactMap { $0["found"] as? [[String: Any]] }.flatMap(\.self)
+        }
+        let without = found(try jsonPhotos(sources))
+        #expect(without.map { $0["address"] as? String } == ["", ""])
+        #expect(without.map { $0["category"] as? String } == ["shop", "shop"], "As exp. said it, on the other photo too")
+        let with = found(try jsonPhotos(sources, location: .init(latitude: 1, longitude: 2)))
+        #expect(with.map { $0["address"] as? String } == ["12 Found In Maps Street", "12 Found In Maps Street"])
+
+        // An address the AI read off the sign isn't a place looked up from the photo.
+        let read = ExtractedExperience(isExperience: true, name: "Kiln", summary: "Coffee", category: "shop",
+                                       address: "On the sign", openingHours: "", eventDate: "")
+        tagging.note(PhotoTraceRecord(stage: .found, words: ["Kiln"], found: [read]), for: "first")
+        let traced = found(try jsonPhotos(tagging.exportSources(onlyUnshared: true, reports: false, context: context)))
+        #expect(Set(traced.compactMap { $0["address"] as? String }) == ["On the sign", ""])
+    }
+
+    @Test func aPhotoNotCheckedHasNoStage() throws {
+        context.insert(ScannedPhoto(localIdentifier: "old", record: PhotoRecord(isFinished: true)))
+        try context.save()
+        tagging.edit("old") { $0.verdict = .filterOut }
+        tagging.refreshStages()
+        let photo = try #require(try jsonPhotos(tagging.exportSources(onlyUnshared: true, reports: false, context: context)).first)
+        #expect((photo["exp"] as? [String: Any])?["stage"] is NSNull)
     }
 
     @Test func theFileHoldsNoIdentifiersPlacesOrMetadata() async throws {

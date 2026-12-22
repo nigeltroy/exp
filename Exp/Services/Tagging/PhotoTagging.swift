@@ -404,7 +404,13 @@ extension PhotoTagging {
         for index in 0..<assets.count {
             let key = assets.object(at: index).localIdentifier
             let trace = traces[index % traces.count]
-            context.insert(PhotoTrace(photoKey: key, record: trace))
+            if index > 0, index == assets.count - 1 {
+                // The oldest was read before the mode was on, and can't be loaded now.
+                let load = loadImage
+                loadImage = { $0 == key ? nil : await load($0) }
+            } else {
+                context.insert(PhotoTrace(photoKey: key, record: trace))
+            }
             context.insert(ScannedPhoto(localIdentifier: key, record: PhotoRecord(isFinished: true, foundExperience: index == 0)))
             if index == 0 {
                 for (name, category) in [("Hollow Oak", ExperienceCategory.furniture), ("Kiln Coffee", .shop)] {

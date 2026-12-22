@@ -112,17 +112,20 @@ nonisolated struct TagExportFile: Encodable {
 /// One photo to export, as values. The key is only used to load the picture; it never goes in the file.
 nonisolated struct TagExportSource: Sendable {
     var info: PhotoInfo
-    /// Nil when the photo couldn't be loaded to check whether the filter skipped it.
+    /// Nil when it isn't known whether the filter skipped it: still being checked, or the photo couldn't be loaded.
     var stage: PhotoStage?
     var trace: PhotoTraceRecord?
     /// What exp. found, as it first said it.
     var found: [ExtractedExperience]
+    /// `found` comes from the saved experiences, not from the AI's reply. Their addresses may have come from Maps,
+    /// searched near where the photo was taken, so they only go in the file with the photos' places.
+    var foundIsSaved = false
     var record: PhotoTagRecord
     var reports: [TagExportFile.Report] = []
     /// The small copy kept with an experience or a report, for shared pictures and deleted photos.
     var savedCopy: Data?
 
-    func photo(id: String, image: String?, location: TagExportFile.Location?) -> TagExportFile.Photo {
+    func photo(id: String, image: String?, location: TagExportFile.Location?, includesLocation: Bool) -> TagExportFile.Photo {
         let corrections = record.corrections.map { correction in
             TagExportFile.Correction(name: correction.name, category: Nullable(correction.now?.rawValue),
                                      status: correction.now == nil ? .notAnExperience : .recategorised, was: correction.was.rawValue)
@@ -144,7 +147,8 @@ nonisolated struct TagExportSource: Sendable {
                 provider: Nullable(trace?.provider),
                 modelOutput: Nullable(trace?.modelOutput),
                 found: found.map {
-                    .init(name: $0.name, summary: $0.summary, category: $0.category, address: $0.address,
+                    .init(name: $0.name, summary: $0.summary, category: $0.category,
+                          address: foundIsSaved && !includesLocation ? "" : $0.address,
                           openingHours: $0.openingHours, eventDate: $0.eventDate)
                 }
             ),
@@ -179,14 +183,15 @@ nonisolated enum TagExportText {
         - `photos[].location`: where it was taken, only if the person chose to include it.
         - `photos[].exp`: what exp. did.
           - `stage`: found (an experience), nothingFound (the AI read it and found none), skipped (the filter stopped it; the \
-        AI never saw it), failed, or notRead. Null when exp. found nothing but couldn't load the photo again to tell nothingFound \
-        from skipped.
+        AI never saw it), failed, or notRead. Null when exp. found nothing and nothingFound can't be told from skipped: the photo \
+        couldn't be loaded to check, or the check hadn't finished.
           - `filter`: whether it passed and why. A photo passes with 3 words or more, or a label that looks like a shop, sign \
         or menu among its first 8 labels above 0.35.
           - `words`: the text Vision read. `labels`: every Vision scene label at 0.1 or above.
           - `provider`, `modelOutput`: which AI read it and its reply as it came. Null if it wasn't asked, or if the photo was \
         read before tagging was turned on.
-          - `found`: the experiences, as exp. first gave them.
+          - `found`: the experiences, as exp. first gave them. For photos read before tagging was turned on, `address` may \
+        have been looked up in Maps, so it's empty unless the person chose to include where photos were taken.
         - `photos[].you`: what the person said.
           - `verdict`: keep (exp. should read photos like this), filterOut (it shouldn't), or null.
           - `tagsAdded`, `tagsRemoved`: tags they added, and labels they said were wrong.
@@ -217,28 +222,61 @@ extension PhotoTagging {
         let reportsByKey = Dictionary(grouping: reports) { $0.photoLocalIdentifier ?? $0.sharedImageID ?? $0.id.uuidString }
         let tagged = entries.values.filter { !onlyUnshared || $0.needsSharing }.map(\.info.key)
 
-        return Set(tagged).union(reportsByKey.keys).map { key in
+        let keys = Set(tagged).union(reportsByKey.keys)
+        let experiencesByKey = Self.experiencesByPicture(context)
+        let traces = Self.traces(for: Array(keys), context)
+        // What exp. first said about an experience whose category was corrected, on whichever photo that was.
+        let firstSaid = Dictionary(entries.values.flatMap(\.record.corrections).map { ($0.experienceID, $0.was) },
+                                   uniquingKeysWith: { first, _ in first })
+
+        return keys.map { key in
             let reports = reportsByKey[key] ?? []
-            let trace = self.trace(for: key)
-            let experiences = context.experiences(inPhoto: key)
+            let trace = traces[key]
+            let experiences = experiencesByKey[key] ?? []
             let record = self.record(for: key)
             let found = trace.map(\.found) ?? []
-            var info = self.info(for: key)
+            var info = entries[key]?.info ?? self.info(for: key)
             if entries[key] == nil, reports.contains(where: { $0.sharedImageID == key }) { info.kind = .shared }
             let isRead = !reports.isEmpty || !experiences.isEmpty
             return TagExportSource(
                 info: info,
                 stage: self.stage(of: key).map { $0 == .notRead && isRead ? .found : $0 },
                 trace: trace,
-                found: found.isEmpty ? experiences.map { ExtractedExperience($0, said: record.correction(for: $0.id)?.was) } : found,
+                found: found.isEmpty ? experiences.map {
+                    ExtractedExperience($0, said: record.correction(for: $0.id)?.was ?? firstSaid[$0.id])
+                } : found,
+                foundIsSaved: found.isEmpty,
                 record: record,
                 reports: reports.map {
                     .init(reason: $0.reasonRaw, details: $0.details, createdAt: $0.createdAt.formatted(.iso8601))
                 },
-                savedCopy: savedThumbnail(for: key) ?? reports.lazy.compactMap(\.thumbnail).first
+                savedCopy: experiences.first { $0.firstPictureID == key && $0.thumbnail != nil }?.thumbnail
+                    ?? reports.lazy.compactMap(\.thumbnail).first
             )
         }
         .sorted { ($0.info.takenAt ?? .distantPast, $0.info.key) > ($1.info.takenAt ?? .distantPast, $1.info.key) }
+    }
+
+    /// Every experience by the pictures it was found in, as `ModelContext.experiences(inPhoto:)` gives them, read once.
+    private static func experiencesByPicture(_ context: ModelContext) -> [String: [Experience]] {
+        let all = (try? context.fetch(FetchDescriptor<Experience>(sortBy: [SortDescriptor(\.createdAt)]))) ?? []
+        var byPicture: [String: [Experience]] = [:]
+        for experience in all {
+            for key in Set([experience.sourceAssetID, experience.sharedImageID].compactMap(\.self)) {
+                byPicture[key, default: []].append(experience)
+            }
+        }
+        for experience in all {
+            for key in Set(experience.moreSourceAssetIDs) where key != experience.sourceAssetID && key != experience.sharedImageID {
+                byPicture[key, default: []].append(experience)
+            }
+        }
+        return byPicture
+    }
+
+    private static func traces(for keys: [String], _ context: ModelContext) -> [String: PhotoTraceRecord] {
+        let rows = (try? context.fetch(FetchDescriptor<PhotoTrace>(predicate: #Predicate { keys.contains($0.photoKey) }))) ?? []
+        return Dictionary(rows.compactMap { row in row.record.map { (row.photoKey, $0) } }, uniquingKeysWith: { first, _ in first })
     }
 }
 
@@ -358,11 +396,13 @@ final class TagExporter {
         }
     }
 
-    private static func id(_ index: Int) -> String { String(format: "%04d", index + 1) }
+    private nonisolated static func id(_ index: Int) -> String { String(format: "%04d", index + 1) }
 
     /// A folder of its own in the temporary directory, holding exp-tags-YYYY-MM-DD/.
     private func workFolder() throws -> URL {
         if let folder { return contents(of: folder) }
+        // UI tests: a full iPhone.
+        if UserDefaults.standard.bool(forKey: "uitest.exportFails") { throw CocoaError(.fileWriteOutOfSpace) }
         let folder = FileManager.default.temporaryDirectory.appending(path: "tag-export-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: contents(of: folder).appending(path: "images"), withIntermediateDirectories: true)
         self.folder = folder
@@ -376,19 +416,27 @@ final class TagExporter {
     private func finish(in folder: URL) async throws -> URL {
         let version = Bundle.main.shortVersion
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
-        let file = TagExportFile(
-            app: .init(version: version, build: build, exportedAt: Date.now.formatted(.iso8601)),
-            prompt: ExtractionPrompt.instructions,
-            categories: ExtractedExperience.categories,
-            photos: sources.enumerated().map { index, source in
-                source.photo(id: Self.id(index), image: images[index], location: locations[index])
-            }
-        )
-        let json = try file.json()
-        try await Self.write(json, to: folder.appending(path: "photos.json"))
+        try await Self.writeJSON(app: .init(version: version, build: build, exportedAt: Date.now.formatted(.iso8601)),
+                                 sources: sources, images: images, locations: locations, includesLocation: includesLocation,
+                                 to: folder.appending(path: "photos.json"))
         try await Self.write(Data(TagExportText.readme(version: version, build: build, photos: sources.count).utf8),
                              to: folder.appending(path: "README.md"))
         return try await Self.zip(folder)
+    }
+
+    /// Off the main actor: with many photos, their words and labels are a lot to encode.
+    @concurrent
+    private nonisolated static func writeJSON(app: TagExportFile.App, sources: [TagExportSource], images: [Int: String],
+                                              locations: [Int: TagExportFile.Location], includesLocation: Bool, to url: URL) async throws {
+        let file = TagExportFile(
+            app: app,
+            prompt: ExtractionPrompt.instructions,
+            categories: ExtractedExperience.categories,
+            photos: sources.enumerated().map { index, source in
+                source.photo(id: id(index), image: images[index], location: locations[index], includesLocation: includesLocation)
+            }
+        )
+        try file.json().write(to: url)
     }
 
     @concurrent

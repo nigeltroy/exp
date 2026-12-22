@@ -5,7 +5,7 @@ import XCTest
 final class PhotoTaggingUITests: XCTestCase {
     override func setUpWithError() throws { continueAfterFailure = false }
 
-    private func launch(tagging: Bool = true) -> XCUIApplication {
+    private func launch(tagging: Bool = true, arguments: [String] = []) -> XCUIApplication {
         let setup = XCUIApplication()
         setup.launchArguments += ["-onboarding.completed", "NO", "-uitest.onboardingStep", "3", "-sources.photos", "NO"]
         resetPhotosAuthorization(setup)
@@ -20,7 +20,7 @@ final class PhotoTaggingUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments += ["-onboarding.completed", "YES", "-sources.photos", "NO",
                                 "-uitest.seedExperiences", "YES", "-uitest.seedTagging", "YES", "-uitest.toastSeconds", "60",
-                                "-developer.photoTagging", tagging ? "YES" : "NO"]
+                                "-developer.photoTagging", tagging ? "YES" : "NO"] + arguments
         app.launch()
         return app
     }
@@ -151,6 +151,45 @@ final class PhotoTaggingUITests: XCTestCase {
         if close.exists { close.tap() } else { app.descendants(matching: .any)["PopoverDismissRegion"].firstMatch.tap() }
         XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Not shared yet (1)"].waitForExistence(timeout: 3))
+    }
+
+    /// An old photo that can't be loaded, moving from Notes to another field, and a file that can't be made.
+    func testUncheckedPhotoAndFailedExport() throws {
+        let app = launch(arguments: ["-uitest.exportFails", "YES"])
+        openTagPhotos(app)
+        let photos = app.buttons.matching(identifier: "tagPhotos.photo")
+        photos.element(boundBy: photos.count - 1).tap()
+        XCTAssertTrue(app.staticTexts["Couldn’t check it"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["Read, nothing found"].exists)
+        attach(app, "One photo – couldn’t check")
+        app.buttons["tagging.keep"].tap()
+
+        // The keyboard is already up, from Notes, when the new row appears.
+        let notes = app.descendants(matching: .any)["tagging.notes"].firstMatch
+        scrollClear(notes, in: app)
+        notes.tap()
+        notes.typeText("A sign")
+        let addMissed = app.buttons["tagging.addMissed"]
+        for _ in 0..<4 where !addMissed.isHittable {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)),
+                       withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
+        addMissed.tap()
+        let name = app.textFields["tagging.missedName"]
+        XCTAssertTrue(name.waitForExistence(timeout: 3))
+        sleep(1)  // The list scrolls the row clear of the keyboard.
+        XCTAssertLessThanOrEqual(name.frame.maxY, app.keyboards.firstMatch.frame.minY, "The keyboard covers the row")
+        attach(app, "One photo – from notes to one exp. missed")
+        name.typeText("\n")  // An empty name drops the row.
+        XCTAssertTrue(name.waitForNonExistence(timeout: 3))
+        app.navigationBars.buttons.firstMatch.tap()
+
+        app.buttons["tagPhotos.export"].tap()
+        app.buttons["export.share"].tap()
+        XCTAssertTrue(app.buttons["Try again"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["export.share"].exists, "Only Try again")
+        attach(app, "Export – file couldn’t be made")
     }
 
     func testPanelInExperienceDetailFollowsTheSwitch() throws {
