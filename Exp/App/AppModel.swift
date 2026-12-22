@@ -13,6 +13,7 @@ final class AppModel {
     let permissions: PermissionCenter
     let location: LocationService
     let scanner: PhotoScanner
+    let usage: UsageLedger
     let container: ModelContainer
 
     @ObservationIgnored let pipeline: ExperiencePipeline
@@ -80,12 +81,22 @@ final class AppModel {
         self.permissions = PermissionCenter()
         self.location = LocationService()
         self.scanner = PhotoScanner()
+        self.usage = UsageLedger()
         self.pipeline = ExperiencePipeline(preferences: preferences)
 
         scanner.configure(container: container, pipeline: pipeline) { [weak location] in location?.lastLocation }
         scanner.isEnabled = { [weak preferences] in preferences?.photosEnabled ?? true }
         scanner.homeLocation = { [weak preferences] in preferences?.homeLocation?.location }
         scanner.startDate = { [weak preferences] in preferences?.scanStartDate ?? ScanRange.default.startDate() }
+        scanner.provider = { [weak preferences] in preferences?.aiProvider ?? .apple }
+        scanner.limitReachedUntil = { [weak preferences, weak usage] in
+            guard let preferences, let usage else { return nil }
+            return usage.pausedUntil(for: preferences.aiProvider)
+        }
+        scanner.totalSpend = { [weak usage] in usage?.totalSpend ?? 0 }
+        // Checked before every paid request, so shared items and Retry stop at the limit too.
+        pipeline.limitReachedUntil = { [weak usage] provider in usage?.pausedUntil(for: provider) }
+        usage.listen()
         nearby.onFirstNudgeDue = { [weak self] in self?.askForAlwaysIfDue() }
     }
 
@@ -94,7 +105,10 @@ final class AppModel {
         #if DEBUG
         if UserDefaults.standard.bool(forKey: "uitest.seedExperiences") { seedForUITests() }
         if UserDefaults.standard.bool(forKey: "uitest.seedFailed") { seedFailedForUITests() }
-        if UserDefaults.standard.string(forKey: "uitest.scanCard") == "scanning" { scanner.seedScanningForUITests() }
+        if UserDefaults.standard.bool(forKey: "uitest.seedUsage") { seedUsageForUITests() }
+        if let card = UserDefaults.standard.string(forKey: "uitest.scanCard") {
+            scanner.seedScanningForUITests(rescanning: card == "rescanning")
+        }
         if UserDefaults.standard.bool(forKey: "uitest.seedMissingPhoto") { seedMissingPhotoForUITests() }
         #endif
         await permissions.refresh()
@@ -148,6 +162,8 @@ final class AppModel {
         try? context.delete(model: ExperienceReport.self)
         try? context.save()
         DefaultsShareRecordStore.removeAll()
+        usage.reset()
+        UserDefaults.standard.removeObject(forKey: RemovedFindStore.key)
         for key in ["scan.failedNoticeDismissedAt", "scan.failedNotice.photos", "scan.failedNotice.shares"] {
             UserDefaults.standard.removeObject(forKey: key)
         }
@@ -252,8 +268,14 @@ final class AppModel {
             items,
             store: records,
             read: { item in
-                let outcome = try await readShare(item)
-                noteMerge(outcome)
+                do {
+                    let outcome = try await readShare(item)
+                    scanner.noteShareRead()
+                    noteMerge(outcome)
+                } catch ShareImportLoop.ReadError.failed(let failure, let provider) {
+                    scanner.noteShareStop(failure, provider: provider.flatMap(AIProvider.init(rawValue:)) ?? preferences.aiProvider)
+                    throw ShareImportLoop.ReadError.failed(failure, provider: provider)
+                }
             },
             remove: { ShareInbox.remove($0) },
             onHandled: { importingCount -= 1 }
@@ -290,6 +312,8 @@ final class AppModel {
 
     /// Shared items tried 3 times: kept, never tried automatically, listed in Settings › Couldn’t read.
     private(set) var failedShares: [ShareInbox.Item] = []
+    /// Shared items still to be read automatically (not given up on): the Map's paused card counts them.
+    private(set) var waitingShares = 0
     /// Shared items being tried again right now.
     private(set) var retryingShares: Set<UUID> = []
     /// Every share Retry asked for, each waiting for the one before. Each removes itself when done.
@@ -300,9 +324,11 @@ final class AppModel {
 
     func refreshFailedShares() {
         let records = DefaultsShareRecordStore()
-        failedShares = ShareInbox.pending()
+        let pending = ShareInbox.pending()
+        failedShares = pending
             .filter { records.record(for: $0.id).tries >= ShareImportPolicy.maxAttempts }
             .sorted { $0.createdAt > $1.createdAt }
+        waitingShares = pending.count - failedShares.count
         hasLoadedFailedShares = true
     }
 
@@ -333,6 +359,14 @@ final class AppModel {
         }
         shareRetryTasks[id] = task
         lastShareRetryTask = task
+    }
+
+    /// The person fixed what stopped reading (raised the limit, replaced the key, changed provider): clear both
+    /// stops, carry on the scan, and read waiting shared items now. If it still can't, they set the state again.
+    func resumeReading() {
+        scanner.noteShareRead()
+        scanner.startOrQueuePass()
+        Task { await importSharedItems() }
     }
 
     /// Swipe › Delete: removes a shared item for good.
@@ -377,6 +411,33 @@ extension AppModel {
         }
         scanner.refreshFailedCount(prune: false)
         refreshFailedShares()
+    }
+
+    /// UI tests (`-uitest.seedUsage YES`): placeholder keys (not real ones) for Claude and Gemini, and some
+    /// Claude reading this month, so Usage and the provider screens have something to show.
+    /// `-uitest.mapCard paused|keyRejected` puts the Map in that state, as a shared item hitting it would.
+    func seedUsageForUITests() {
+        for provider in [AIProvider.claude, .gemini] {
+            try? KeychainStore.shared.setKey("uitest-placeholder-not-a-key", for: provider)
+        }
+        usage.reset()
+        // No shared item left from another test may be sent with a placeholder key.
+        for item in ShareInbox.pending() { ShareInbox.remove(item) }
+        DefaultsShareRecordStore.removeAll()
+        for _ in 0..<120 { usage.record(.claude, TokenUsage(inputTokens: 1_600, outputTokens: 180)) }
+        for _ in 0..<12 { usage.record(.gemini, TokenUsage(inputTokens: 1_500, outputTokens: 160)) }
+        switch UserDefaults.standard.string(forKey: "uitest.mapCard") {
+        case "paused":
+            // About $1.20 spent against a $1 limit, and one shared link waiting: it stops at the limit unsent.
+            usage.monthlyLimit = 1
+            try? ShareInbox.save(imageJPEG: nil, text: nil, url: URL(string: "https://example.com/market"))
+            refreshFailedShares()
+            scanner.noteShareStop(.limitReached(until: usage.startOfNextMonth()), provider: preferences.aiProvider)
+        case "keyRejected":
+            scanner.noteShareStop(.keyRejected, provider: preferences.aiProvider)
+        default:
+            break
+        }
     }
 
     /// UI tests (`-uitest.seedMissingPhoto YES`): an experience whose source photo isn't in the library, for the

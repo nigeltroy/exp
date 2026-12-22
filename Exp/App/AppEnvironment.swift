@@ -10,6 +10,7 @@ extension View {
             .environment(model.permissions)
             .environment(model.location)
             .environment(model.scanner)
+            .environment(model.usage)
             .modelContainer(model.container)
     }
 }

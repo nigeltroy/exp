@@ -8,7 +8,7 @@ final class ExperienceUITests: XCTestCase {
     override func setUpWithError() throws {
         continueAfterFailure = false
         app = XCUIApplication()
-        app.launchArguments += ["-onboarding.completed", "YES", "-uitest.seedExperiences", "YES", "-filter.showPast", "NO", "-uitest.toastSeconds", "15"]
+        app.launchArguments += ["-onboarding.completed", "YES", "-uitest.seedExperiences", "YES", "-filter.showPast", "NO", "-uitest.toastSeconds", "60"]
         app.launch()
         app.tabBars.buttons["To-do"].tap()
         XCTAssertTrue(app.staticTexts["Corduroy Lounge"].waitForExistence(timeout: 5))

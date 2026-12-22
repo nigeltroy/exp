@@ -51,6 +51,7 @@ struct TodoTab: View {
                         }
                         .swipeActions(edge: .trailing) {
                             Button("Delete", systemImage: "trash", role: .destructive) {
+                                RemovedFindStore().remember(experience.removedFind)  // A rescan won't bring it back.
                                 context.delete(experience)
                                 save()
                             }

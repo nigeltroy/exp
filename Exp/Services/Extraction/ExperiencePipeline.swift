@@ -26,6 +26,12 @@ final class ExperiencePipeline {
         }
     }
 
+    /// When the month's limit stops paid reading (UsageLedger.pausedUntil), else nil. Checked before every
+    /// paid request: scans, shared items and Retry alike.
+    var limitReachedUntil: (AIProvider) -> Date? = { _ in nil }
+    /// Things the person removed or deleted, so reading the photo again doesn't add them back.
+    var removedFinds: () -> RemovedFindList = { RemovedFindStore().list }
+
     /// The provider a read would ask now.
     var activeProvider: AIProvider { Self.provider(of: activeExtractor) }
 
@@ -45,6 +51,8 @@ final class ExperiencePipeline {
         /// At least one new experience was saved. False when the photo was skipped by the pre-filter, the model
         /// found nothing, or everything in it was already saved.
         var found: Bool { !newExperiences.isEmpty }
+        /// The photo had experiences, new or already saved: "Photos with nothing found" mustn't read it again.
+        var hadFinds = false
         /// The first find that was already saved, when nothing new was: for the "Already on your map" card.
         var onlyMerge: Find? { found ? nil : finds.first(where: \.isDuplicate) }
     }
@@ -84,7 +92,11 @@ final class ExperiencePipeline {
         let thumbnail = await Self.encode(image, maxDimension: 360)
         let featurePrint = await ImageFingerprint.make(cgImage)
         var outcome = Outcome()
+        outcome.hadFinds = true
+        let removed = removedFinds()
         for item in extracted {
+            // Removed or deleted by the person: reading the same photo again doesn't bring it back.
+            if let photoID = assetID ?? sharedImageID, removed.contains(name: item.name, photoID: photoID) { continue }
             let place = await PlaceResolver.resolve(item, near: assetLocation ?? nearby, home: home)
             let experience = Experience(
                 name: item.name,
@@ -113,6 +125,7 @@ final class ExperiencePipeline {
         let input = ExtractionInput(sharedText: sharedText, url: url)
         var outcome = Outcome()
         let (items, provider) = try await extract(input)
+        outcome.hadFinds = !items.isEmpty
         for item in items {
             let place = await PlaceResolver.resolve(item, near: nearby)
             let experience = Experience(
@@ -151,15 +164,24 @@ final class ExperiencePipeline {
     private func extract(_ input: ExtractionInput) async throws -> (items: [ExtractedExperience], provider: AIProvider) {
         let extractor = activeExtractor
         let provider = Self.provider(of: extractor)
+        if provider.needsKey, let until = limitReachedUntil(provider) { throw ExtractionError.limitReached(until: until) }
         do {
             return (ExtractedExperience.usable(try await extractor.extract(from: input)), provider)
         } catch {
-            // A provider failed (network, quota, bad key): fall back to reading on device.
-            if !(extractor is AppleExtractor), AppleExtractor.isAvailable {
+            // This request failed (not the connection, the key or the provider as a whole): read it on device.
+            if Self.fallsBackToApple(after: error, from: provider, appleAvailable: AppleExtractor.isAvailable) {
                 return (ExtractedExperience.usable(try await AppleExtractor().extract(from: input)), .apple)
             }
             throw error
         }
+    }
+
+    /// Only for an error about this one request (`.counted`, such as a reply that couldn't be read). Offline,
+    /// cancelled, a rejected key, the limit, timeouts, 429 and 5xx stop and resume with the chosen provider
+    /// instead: falling back would read (and finish) photos with Apple that the person asked Claude to read.
+    nonisolated static func fallsBackToApple(after error: any Error, from provider: AIProvider, appleAvailable: Bool) -> Bool {
+        guard provider != .apple, appleAvailable else { return false }
+        return ScanFailure(error) == .counted
     }
 
     private static func provider(of extractor: any ExperienceExtractor) -> AIProvider {

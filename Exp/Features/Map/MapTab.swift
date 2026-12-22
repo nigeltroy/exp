@@ -8,6 +8,7 @@ struct MapTab: View {
     @Environment(PhotoScanner.self) private var scanner
     @Environment(LocationService.self) private var location
     @Environment(Preferences.self) private var preferences
+    @Environment(UsageLedger.self) private var usage
     @Query(filter: #Predicate<Experience> { !$0.isDone }, sort: \Experience.createdAt, order: .reverse)
     private var allExperiences: [Experience]
 
@@ -24,6 +25,12 @@ struct MapTab: View {
     @AppStorage("scan.failedNotice.photos") private var dismissedPhotos = 0
     @AppStorage("scan.failedNotice.shares") private var dismissedShares = 0
     @State private var showFailed = false
+    @State private var mapSheet: MapSheet?
+
+    private enum MapSheet: String, Identifiable {
+        case usage, replaceKey, provider
+        var id: String { rawValue }
+    }
 
     var body: some View {
         Map(position: $position, selection: $selected) {
@@ -51,6 +58,33 @@ struct MapTab: View {
         // After retries bring the count down, only failures beyond the new count show the card again.
         .onChange(of: scanner.failedCount) { lowerDismissed() }
         .onChange(of: model.failedShares.count) { lowerDismissed() }
+        .sheet(item: $mapSheet) { sheet in
+            switch sheet {
+            case .replaceKey:
+                APIKeyEditor(provider: preferences.aiProvider, hasKey: true) { newKey in
+                    if let newKey {
+                        try? KeychainStore.shared.setKey(newKey, for: preferences.aiProvider)
+                    } else {
+                        try? KeychainStore.shared.removeKey(for: preferences.aiProvider)
+                        preferences.aiProvider = .apple
+                    }
+                    model.resumeReading()
+                }
+            case .provider, .usage:
+                NavigationStack {
+                    Group {
+                        if sheet == .usage { UsageView() } else { ProviderPickerView() }
+                    }
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Done") { mapSheet = nil }
+                        }
+                    }
+                }
+            }
+        }
+        // A new provider picks the scan up again.
+        .onChange(of: preferences.aiProvider) { model.resumeReading() }
         .sheet(isPresented: $showFailed) {
             NavigationStack {
                 FailedPhotosView(onDone: { showFailed = false })
@@ -149,6 +183,12 @@ struct MapTab: View {
 
     // MARK: Status card
 
+    /// What's left to read, photos and shared items (design: note under TMapPaused).
+    private var pausedBody: String {
+        UsageLedger.pausedBody(photos: max(0, scanner.totalCount - scanner.processedCount), shares: model.waitingShares,
+                               provider: preferences.aiProvider, resetLabel: usage.nextResetLabel())
+    }
+
     private var failedNotice: FailedNoticeState {
         get { FailedNoticeState(photos: dismissedPhotos, shares: dismissedShares) }
         nonmutating set {
@@ -167,12 +207,14 @@ struct MapTab: View {
     }
 
     private enum CardState: Equatable {
-        case merged, scanning, importing, failed, empty, modelUnavailable, hidden
+        case merged, scanning, importing, keyRejected, paused, failed, empty, modelUnavailable, hidden
     }
 
     private var cardState: CardState {
         if model.mergeNotice != nil { return .merged }
         if model.importingCount > 0 { return .importing }
+        if let provider = scanner.keyRejectedProvider, provider == preferences.aiProvider { return .keyRejected }
+        if scanner.limitPausedUntil != nil && preferences.aiProvider.needsKey { return .paused }
         if scanner.isScanning && (experiences.isEmpty || scanner.isPersonRequested) { return .scanning }
         if !scanner.isScanning && failedNotice.shows(photos: scanner.failedCount, shares: model.failedShares.count) { return .failed }
         if scanner.phase == .modelUnavailable && experiences.isEmpty { return .modelUnavailable }
@@ -189,7 +231,7 @@ struct MapTab: View {
                 HStack(spacing: 12) {
                     IconTile(systemImage: "sparkle", background: .tintStrong, foreground: .cobalt, glyphSize: 18)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Looking through your photos").font(.rowTitle)
+                        Text(scanner.isRescanning ? "Rescanning your photos" : "Looking through your photos").font(.rowTitle)
                         Text(scanSubtitle).font(.caption).foregroundStyle(Color.slate)
                     }
                 }
@@ -198,10 +240,46 @@ struct MapTab: View {
                 HStack {
                     Text(scanner.clock.label(remaining: max(0, scanner.totalCount - scanner.processedCount)))
                     Spacer()
+                    if preferences.aiProvider.needsKey {
+                        Text("\(Money.approx(max(0, usage.totalSpend - scanner.spendAtScanStart))) so far")
+                    }
                 }
                 .font(.caption)
                 .foregroundStyle(Color.muted)
                 .padding(.top, 8)
+            }
+        case .keyRejected:
+            MapStatusCard {
+                HStack(alignment: .top, spacing: 12) {
+                    IconTile(systemImage: "key", background: Color(hex: 0xFFEDE5), foreground: .alertOrange, glyphSize: 20)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("\(preferences.aiProvider.displayName) didn’t accept your key").font(.rowTitle)
+                        Text("exp. stopped reading photos. The key may be wrong, expired or out of credit. exp. picks up where it left off once it works.")
+                            .font(.caption)
+                            .foregroundStyle(Color.slate)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                HStack(spacing: 10) {
+                    cardButton("Check key", id: "map.key.check") { mapSheet = .replaceKey }
+                    cardButton("Use Apple", id: "map.key.apple") { mapSheet = .provider }
+                }
+                .padding(.top, 14)
+            }
+        case .paused:
+            MapStatusCard {
+                HStack(alignment: .top, spacing: 12) {
+                    IconTile(systemImage: "gauge", background: .tintStrong, foreground: .cobalt, glyphSize: 20)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Paused at your \(usage.monthlyLimit.map(Money.limit) ?? "") limit").font(.rowTitle)
+                        Text(pausedBody)
+                            .font(.caption)
+                            .foregroundStyle(Color.slate)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                cardButton("Change limit", id: "map.paused.limit") { mapSheet = .usage }
+                    .padding(.top, 14)
             }
         case .failed:
             MapStatusCard {
@@ -302,6 +380,19 @@ struct MapTab: View {
         case .hidden:
             EmptyView()
         }
+    }
+
+    /// Full-width tinted capsule, 44 tall.
+    private func cardButton(_ title: String, id: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.body(16, weight: .semibold, relativeTo: .callout))
+                .foregroundStyle(Color.cobalt)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background(Color.tint, in: .capsule)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(id)
     }
 
     /// "Now on March · 120 of 1,240 photos"

@@ -4,6 +4,7 @@ import SwiftUI
 struct LookbackView: View {
     @Environment(Preferences.self) private var preferences
     @Environment(PhotoScanner.self) private var scanner
+    @Environment(UsageLedger.self) private var usage
     /// Photos in the library since each range's start.
     @State private var counts: [ScanRange: Int] = [:]
     @State private var confirming: ScanRange?
@@ -90,10 +91,18 @@ struct LookbackView: View {
     }
 
     /// "exp. reads about 1,200 more photos, newest first. That takes about 25 min, and it keeps going in the background."
-    /// The cost sentence for paid providers comes with usage tracking.
+    /// With a paid provider it adds the cost, and the limit when the cost goes past what's left of it.
     private func confirmMessage(for range: ScanRange) -> String {
         let photos = more(for: range) ?? 0
-        return "exp. reads about \(ScanEstimate.count(photos)) more photos, newest first. That takes \(ScanEstimate.duration(photos: photos)), and it keeps going in the background."
+        let provider = preferences.aiProvider
+        return ScanEstimate.goBackMessage(
+            photos: photos,
+            provider: provider,
+            cost: usage.estimate(photos: photos, provider: provider),
+            left: usage.leftThisMonth(),
+            limit: usage.monthlyLimit,
+            resetLabel: usage.nextResetLabel()
+        )
     }
 
     private func goBack(to range: ScanRange) {

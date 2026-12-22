@@ -8,6 +8,7 @@ struct SettingsTab: View {
     @Environment(PermissionCenter.self) private var permissions
     @Environment(LocationService.self) private var location
     @Environment(PhotoScanner.self) private var scanner
+    @Environment(UsageLedger.self) private var usage
     @Environment(\.openURL) private var openURL
 
     @State private var showPhotoAccess = false
@@ -15,6 +16,8 @@ struct SettingsTab: View {
     @State private var confirmReset = false
     @State private var settingsPrompt: SettingsPrompt?
     @State private var keysVersion = 0
+    @State private var confirmRescan = false
+    @State private var rescanCounts = (nothingFound: 0, all: 0)
 
     var body: some View {
         @Bindable var preferences = preferences
@@ -64,10 +67,15 @@ struct SettingsTab: View {
                 switch route {
                 case .faq(let open): FAQView(initiallyOpen: open)
                 case .provider: ProviderPickerView()
-                case .keys: APIKeysView(onChange: { keysVersion += 1 })
+                case .keys: APIKeysView(onChange: { provider in
+                    keysVersion += 1
+                    // A new key for the provider in use carries on what a rejected one stopped.
+                    if provider == preferences.aiProvider { model.resumeReading() }
+                })
                 case .home: HomeLocationView()
                 case .lookback: LookbackView()
                 case .failed: FailedPhotosView()
+                case .usage: UsageView()
                 }
             }
             .sheet(isPresented: $showPhotoAccess) {
@@ -354,6 +362,16 @@ struct SettingsTab: View {
                         .foregroundStyle(Color.muted)
                 }
             }
+            if usage.hasPaidUsage {
+                NavigationLink(value: SettingsRoute.usage) {
+                    SettingsRow(systemImage: "gauge", tint: .tileNearby, title: "Usage this month") {
+                        Text(Money.approx(usage.spentThisMonth()))
+                            .font(.body(15, relativeTo: .subheadline))
+                            .foregroundStyle(Color.muted)
+                    }
+                }
+                .accessibilityIdentifier("settings.usage")
+            }
             // Only with full access: Selected photos reads every picked photo however old, and without access
             // there's nothing to count.
             if permissions.photos == .full {
@@ -376,11 +394,69 @@ struct SettingsTab: View {
                 }
                 .accessibilityIdentifier("settings.failed")
             }
+            Button {
+                Task {
+                    rescanCounts = (await scanner.rescanCount(.nothingFound), await scanner.rescanCount(.all))
+                    confirmRescan = true
+                }
+            } label: {
+                SettingsRow(systemImage: "arrow.clockwise", tint: .cobalt, title: "Rescan photos") { EmptyView() }
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("settings.rescan")
+            .confirmationDialog("Rescan photos?", isPresented: $confirmRescan, titleVisibility: .visible) {
+                // One-line titles: iOS draws only a button's first line here, so the estimates go in the message.
+                Button("Photos with nothing found") {
+                    Task { await scanner.rescan(.nothingFound) }
+                }
+                Button("All photos") {
+                    Task { await scanner.rescan(.all) }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text(rescanMessage)
+            }
         } header: {
             SectionHeader("Reading photos")
         } footer: {
             SectionFooter("Apple reads photos on your iPhone for free. With your own Claude, Gemini or OpenAI key, each photo is sent to that provider and billed to your key.")
         }
+    }
+
+    /// "Photos with nothing found: 420 photos · ≈ $5.21 · about 21 min" (no cost with Apple), one line in the
+    /// dialog's message per choice.
+    private func rescanEstimate(_ title: String, photos: Int) -> String {
+        let provider = preferences.aiProvider
+        var parts = ["\(ScanEstimate.count(photos)) photos"]
+        if provider.needsKey { parts.append(Money.approx(usage.estimate(photos: photos, provider: provider))) }
+        parts.append(ScanEstimate.duration(photos: photos, secondsPerPhoto: Pricing.secondsPerPhoto(provider)))
+        var line = parts.joined(separator: " · ")
+        // Only one scope over what's left: say so on that one.
+        let over = overLimit(rescanCounts.nothingFound) != overLimit(rescanCounts.all) && overLimit(photos)
+        if over, let left = usage.leftThisMonth(), let limit = usage.monthlyLimit {
+            line += "\nThis costs more than the \(Money.plain(left)) left of your \(Money.limit(limit)) monthly limit. exp. pauses at the limit and carries on \(usage.nextResetLabel())."
+        }
+        return "\(title): \(line)"
+    }
+
+    private func overLimit(_ photos: Int) -> Bool {
+        let provider = preferences.aiProvider
+        guard provider.needsKey, let left = usage.leftThisMonth() else { return false }
+        return usage.estimate(photos: photos, provider: provider) > left
+    }
+
+    private var rescanMessage: String {
+        let provider = preferences.aiProvider
+        var text = "exp. reads your last \(preferences.scanRange.phrase ?? "") of photos again with \(provider.displayName). Your experiences stay; anything new is added and repeats are merged."
+        if preferences.scanRange == .all {
+            text = "exp. reads all your photos again with \(provider.displayName). Your experiences stay; anything new is added and repeats are merged."
+        }
+        if overLimit(rescanCounts.nothingFound) && overLimit(rescanCounts.all), let left = usage.leftThisMonth(), let limit = usage.monthlyLimit {
+            text += " Both cost more than the \(Money.plain(left)) left of your \(Money.limit(limit)) monthly limit. exp. pauses at the limit and carries on \(usage.nextResetLabel())."
+        }
+        text += "\n\n" + rescanEstimate("Photos with nothing found", photos: rescanCounts.nothingFound)
+        text += "\n" + rescanEstimate("All photos", photos: rescanCounts.all)
+        return text
     }
 
     private var keysSummary: String {
@@ -414,6 +490,7 @@ enum SettingsRoute: Hashable {
     case home
     case lookback
     case failed
+    case usage
 }
 
 private enum SettingsPrompt: String, Identifiable {
