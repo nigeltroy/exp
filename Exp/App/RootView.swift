@@ -22,7 +22,7 @@ enum AppTab: Hashable {
     case map, todo, settings, search
 }
 
-/// Native iOS 26 TabView: Map, To-do and Settings in the glass bar, Search as the separate round search tab.
+/// Native iOS 27 TabView: Map, To-do and Settings in the glass bar, Search as the separate round search tab.
 struct MainTabView: View {
     @State private var selection: AppTab = .map
 
@@ -46,8 +46,5 @@ struct MainTabView: View {
 
     /// On iOS 27 the search role alone sits inline with the other tabs. `.prominent` gives the
     /// separate round button on the trailing edge of the bar that the spec asks for.
-    /// iOS 26 already draws the search role that way.
-    private static var searchRole: TabRole {
-        if #available(iOS 27, *) { .prominent } else { .search }
-    }
+    private static let searchRole: TabRole = .prominent
 }

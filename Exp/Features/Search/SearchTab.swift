@@ -1,7 +1,7 @@
 import SwiftUI
 import SwiftData
 
-/// Large title "Search"; the field sits at the bottom as iOS 26 does for the search tab.
+/// Large title "Search"; the field sits at the bottom, as iOS does for the search tab.
 struct SearchTab: View {
     @Environment(LocationService.self) private var location
     @Environment(Preferences.self) private var preferences

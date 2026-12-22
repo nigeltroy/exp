@@ -90,6 +90,8 @@ nonisolated enum ExtractionPrompt {
     documents, receipts or scenery without a named place are not experiences.
     If it is one, give its proper name, a 2 to 4 word summary of what it is or sells (for example \
     "Furniture store" or "T-shirt brand"), a category, and any address, opening hours or event date that is visible.
+    Look at the photo itself as well as any text read from it: a storefront, sign, logo, menu or poster can name \
+    the place even when little text was read.
     Use an empty string for anything you can't see. Never invent details.
     Category must be one of: \(ExtractedExperience.categories.joined(separator: ", ")). Pick the broad kind of place, \
     not the dish or product: a dessert spot is restaurant or cafe, a ring brand is jewelry.
