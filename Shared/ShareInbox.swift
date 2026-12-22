@@ -13,9 +13,14 @@ nonisolated enum ShareInbox {
     }
 
     static var directory: URL? {
-        guard let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup) else {
-            return nil
+        var container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup)
+        #if DEBUG
+        // Unsigned CI builds have no App Group; UI tests seed the inbox in the app's own Library instead.
+        if container == nil, ProcessInfo.processInfo.arguments.contains(where: { $0.hasPrefix("-uitest.") }) {
+            container = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first
         }
+        #endif
+        guard let container else { return nil }
         let url = container.appending(path: "Inbox", directoryHint: .isDirectory)
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         return url
@@ -50,6 +55,14 @@ nonisolated enum ShareInbox {
     static func imageData(for item: Item) -> Data? {
         guard let directory, let file = item.imageFile else { return nil }
         return try? Data(contentsOf: directory.appending(path: file))
+    }
+
+    enum Kind { case photo, link, text }
+
+    /// A picture ("Shared photo"), else a link ("Shared link"), else plain text ("Shared text").
+    static func kind(_ item: Item) -> Kind {
+        if item.imageFile != nil { return .photo }
+        return item.url != nil ? .link : .text
     }
 
     static func remove(_ item: Item) {

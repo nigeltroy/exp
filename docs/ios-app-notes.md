@@ -182,3 +182,50 @@ Design: canvas version 1797921980-a362, handoff `exp-design/handoffs/scanning-A-
   access (as onboarding does).
 - `photoCount(since:)` and `oldestPhotoDate()` return nil unless exp. can read the library, so no screen can bring up
   the iOS prompt. Rows stay disabled until their counts are in.
+
+## How far back (design D)
+
+- `ScanRange` (1 month … All, default 6 months) and `Preferences.scanStartDate`. Onboarding's "How far back?" card
+  (full access only) sets any range from today; Settings › Reading photos › How far back only goes further back, and
+  the start date only ever moves earlier. People from before this setting keep the year they had.
+- `PhotoScanner.startDate` feeds the fetch; `photoCount(since:)` gives the estimates (count × 1.2 s on Apple).
+- Choosing "Allow full access" now stays on step 3 so the card can be set; Continue moves on.
+- The cost sentence in the confirm alert comes with usage tracking (design F).
+
+## Scan time, failures and retry (design E)
+
+- `ScanClock`: a moving average of the last 20 photos; "Working out time left" until 20 are timed.
+- The Map's scan card shows "Now on <Month> · <done> of <total> photos" and the time left. It shows while the map is
+  empty, or while a scan the person asked for runs (`PhotoScanner.isPersonRequested`).
+- "<n> photos couldn’t be read" shows on the Map once a scan ends with failures, until dismissed; only new failures
+  bring it back (`scan.failedNoticeDismissedAt`). Review opens Couldn’t read in a sheet.
+- Settings › Couldn’t read (`FailedPhotosView`) lists photos tried 3 times. Retry and Retry all read them at once
+  through `PhotoScanner.retryNow`, outside the scan loop; a read shows a toast, a failure keeps the row with its new
+  reason. Skip marks the photo read with nothing found. Photos gone from the library leave the list.
+- Shared items that used their 3 tries are listed there too, under "Shared with exp." (`AppModel.failedShares`).
+  Retry reads them at once (`retryShares`); swipe › Delete asks first, then removes them from the inbox for good. The
+  Settings row and the Map card count photos and shares together ("4 items").
+
+### Couldn't read: review fixes
+
+- Photos deleted from the library leave Couldn't read when its count refreshes (full access only: with Selected
+  photos a photo exp. can't see may still be there), so the Settings count, the Map card and the list agree.
+- The list holds plain values (`FailedPhotoItem`), not SwiftData rows, so Skip or a deleted photo can't leave a cell
+  holding a deleted model.
+- The Map's Couldn't read sheet has its own `.toastOverlay()`; AppModel owns the toast's timer.
+- Each failure keeps the provider that was asked (`ScannedPhoto.failedProvider`, `ShareRecord.provider`), and the
+  reason names it. Older rows fall back to the provider chosen now.
+- Shared items are a photo, a link or text (`ShareInbox.kind`). Text reads "Shared text, Dec 3" with a `text.quote`
+  tile and "Delete this shared text?" (designer, note under SFailedShares).
+- A failed manual retry keeps the photo or share with its tries unchanged (`ManualRetryPolicy`,
+  `ShareImportLoop.retry`). `retryFailed` is gone; Retry and going further back use `startOrQueuePass`.
+- Reset app also forgets shared items' tries (`share.records`).
+- Retry deletes a row whose photo it can't find only with full access. Pruning runs at a run's start and end or
+  when no scan is running, and Retry fetches its row again after the read, so no code writes to a deleted row.
+- The list reloads after every retry result, so a failed retry shows its new reason.
+- The Map card keeps a dismissed count for photos and one for shares (`FailedNoticeState`). Each count lowers its
+  mark only once it has loaded.
+- The scan loop keeps the provider only for `.counted` and `.transient` failures.
+- Reset app cancels running retries, clears the card's dismissed counts and refreshes both failed counts.
+- UI tests can seed Couldn't read with `-uitest.seedFailed YES`: two failed photos (IDs in no library) and a shared
+  photo and link that failed 3 times. `FailedItemsUITests` takes the PR's screenshots from it.

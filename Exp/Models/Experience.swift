@@ -135,6 +135,8 @@ final class ScannedPhoto {
     var interruptions: Int = 0
     /// The last failure, for the retry UI and for debugging. Nil once read.
     var lastError: String?
+    /// `AIProvider.rawValue` of the provider asked on the last failed read. Nil for older rows.
+    var failedProvider: String?
 
     init(localIdentifier: String, record: PhotoRecord) {
         self.localIdentifier = localIdentifier
@@ -144,6 +146,17 @@ final class ScannedPhoto {
         self.failedAttempts = record.failedAttempts
         self.interruptions = record.interruptions
         self.lastError = record.lastError
+    }
+
+    /// `lastError` starts with this when the photo itself couldn't be loaded (usually an iCloud download).
+    nonisolated static let loadFailurePrefix = "The photo couldn't be loaded"
+
+    /// Settings › Couldn't read: "Couldn't download it from iCloud" or "Claude didn't answer", naming the provider
+    /// that was asked (older rows don't know it: `fallback`, the one chosen now).
+    func failureReason(fallback: AIProvider) -> String {
+        if lastError?.hasPrefix(Self.loadFailurePrefix) == true { return "Couldn’t download it from iCloud" }
+        let provider = failedProvider.flatMap(AIProvider.init(rawValue:)) ?? fallback
+        return "\(provider.displayName) didn’t answer"
     }
 
     var record: PhotoRecord {

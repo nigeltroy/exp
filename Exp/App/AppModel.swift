@@ -93,6 +93,8 @@ final class AppModel {
     func bootstrap() async {
         #if DEBUG
         if UserDefaults.standard.bool(forKey: "uitest.seedExperiences") { seedForUITests() }
+        if UserDefaults.standard.bool(forKey: "uitest.seedFailed") { seedFailedForUITests() }
+        if UserDefaults.standard.string(forKey: "uitest.scanCard") == "scanning" { scanner.seedScanningForUITests() }
         if UserDefaults.standard.bool(forKey: "uitest.seedMissingPhoto") { seedMissingPhotoForUITests() }
         #endif
         await permissions.refresh()
@@ -131,12 +133,24 @@ final class AppModel {
     /// Deletes saved experiences and scan progress, API keys, scheduled digests and watched regions,
     /// and every preference. iOS permissions can't be reset by an app; they stay as they are.
     func resetForDevelopment() async {
+        // Retries are cancelled and awaited first, so none saves a find after the delete below.
+        await scanner.cancelRetries()
+        let shareTasks = Array(shareRetryTasks.values)
+        shareTasks.forEach { $0.cancel() }
+        for task in shareTasks { await task.value }
+        shareRetryTasks = [:]
+        lastShareRetryTask = nil
+        retryingShares = []
         await scanner.cancel()
         let context = container.mainContext
         try? context.delete(model: Experience.self)
         try? context.delete(model: ScannedPhoto.self)
         try? context.delete(model: ExperienceReport.self)
         try? context.save()
+        DefaultsShareRecordStore.removeAll()
+        for key in ["scan.failedNoticeDismissedAt", "scan.failedNotice.photos", "scan.failedNotice.shares"] {
+            UserDefaults.standard.removeObject(forKey: key)
+        }
         for provider in AIProvider.keyed { try? KeychainStore.shared.removeKey(for: provider) }
         let center = UNUserNotificationCenter.current()
         center.removeAllPendingNotificationRequests()
@@ -151,6 +165,8 @@ final class AppModel {
         preferences.calendarEnabled = false
         preferences.googleCalendarEnabled = false
         preferences.nearbyNudgesEnabled = false
+        scanner.refreshFailedCount()
+        refreshFailedShares()
     }
 
     /// After Home is set: tries again to place experiences that have no coordinates, searching around home.
@@ -220,6 +236,7 @@ final class AppModel {
     /// Reads everything the share extension queued while the app was closed.
     func importSharedItems() async {
         guard !isImportingShares else { return }
+        refreshFailedShares()
         let records = DefaultsShareRecordStore()
         // Items waiting out the hour, or given up on after 3 tries, aren't read now, so they don't show as importing.
         let items = ShareImportLoop.due(ShareInbox.pending(), store: records)
@@ -231,43 +248,137 @@ final class AppModel {
             importingCount = 0
         }
 
-        let context = container.mainContext
         await ShareImportLoop.run(
             items,
             store: records,
-            read: { (item: ShareInbox.Item) in
-                do {
-                    if let data = ShareInbox.imageData(for: item), let image = UIImage(data: data) {
-                        let outcome = try await pipeline.process(
-                            image: image,
-                            source: .shared,
-                            sharedImageID: "share-\(item.id.uuidString)",
-                            capturedAt: item.createdAt,
-                            sharedText: item.text,
-                            url: item.url,
-                            nearby: location.lastLocation,
-                            skipPrefilter: true,
-                            into: context
-                        )
-                        noteMerge(outcome)
-                    } else {
-                        let outcome = try await pipeline.process(sharedText: item.text, url: item.url, nearby: location.lastLocation, into: context)
-                        noteMerge(outcome)
-                    }
-                } catch ExtractionError.modelUnavailable {
-                    throw ShareImportLoop.ReadError.modelUnavailable
-                } catch {
-                    throw ShareImportLoop.ReadError.failed(ScanFailure(error))
-                }
+            read: { item in
+                let outcome = try await readShare(item)
+                noteMerge(outcome)
             },
             remove: { ShareInbox.remove($0) },
             onHandled: { importingCount -= 1 }
         )
+        refreshFailedShares()
+    }
+
+    /// Reads one shared item into experiences. Throws `ShareImportLoop.ReadError`.
+    private func readShare(_ item: ShareInbox.Item) async throws -> ExperiencePipeline.Outcome {
+        let context = container.mainContext
+        do {
+            if let data = ShareInbox.imageData(for: item), let image = UIImage(data: data) {
+                return try await pipeline.process(
+                    image: image,
+                    source: .shared,
+                    sharedImageID: "share-\(item.id.uuidString)",
+                    capturedAt: item.createdAt,
+                    sharedText: item.text,
+                    url: item.url,
+                    nearby: location.lastLocation,
+                    skipPrefilter: true,
+                    into: context
+                )
+            }
+            return try await pipeline.process(sharedText: item.text, url: item.url, nearby: location.lastLocation, into: context)
+        } catch ExtractionError.modelUnavailable {
+            throw ShareImportLoop.ReadError.modelUnavailable
+        } catch {
+            throw ShareImportLoop.ReadError.failed(ScanFailure(error), provider: pipeline.activeProvider.rawValue)
+        }
+    }
+
+    // MARK: Shared items that couldn't be read
+
+    /// Shared items tried 3 times: kept, never tried automatically, listed in Settings › Couldn’t read.
+    private(set) var failedShares: [ShareInbox.Item] = []
+    /// Shared items being tried again right now.
+    private(set) var retryingShares: Set<UUID> = []
+    /// Every share Retry asked for, each waiting for the one before. Each removes itself when done.
+    @ObservationIgnored private var shareRetryTasks: [UUID: Task<Void, Never>] = [:]
+    @ObservationIgnored private var lastShareRetryTask: Task<Void, Never>?
+    /// False until the shared items are first read at launch: the Map card waits for it.
+    private(set) var hasLoadedFailedShares = false
+
+    func refreshFailedShares() {
+        let records = DefaultsShareRecordStore()
+        failedShares = ShareInbox.pending()
+            .filter { records.record(for: $0.id).tries >= ShareImportPolicy.maxAttempts }
+            .sorted { $0.createdAt > $1.createdAt }
+        hasLoadedFailedShares = true
+    }
+
+    /// Retry or Retry all: reads these shared items now. `onResult` gets the names of new experiences, or nil
+    /// when it failed again (the item stays).
+    func retryShares(_ ids: [UUID], onResult: @escaping ([String]?) -> Void) {
+        let items = failedShares.filter { ids.contains($0.id) && !retryingShares.contains($0.id) }
+        guard !items.isEmpty else { return }
+        retryingShares.formUnion(items.map(\.id))
+        let previous = lastShareRetryTask
+        let id = UUID()
+        let task = Task {
+            await previous?.value
+            defer { shareRetryTasks[id] = nil }
+            let records = DefaultsShareRecordStore()
+            for item in items {
+                guard !Task.isCancelled else { break }
+                var names: [String] = []
+                let read = await ShareImportLoop.retry(item, store: records, read: { item in
+                    names = try await readShare(item).newExperiences.map(\.name)
+                }, remove: { ShareInbox.remove($0) })
+                guard !Task.isCancelled else { break }
+                onResult(read ? names : nil)
+                retryingShares.remove(item.id)
+                refreshFailedShares()
+            }
+            await refreshPlans()
+        }
+        shareRetryTasks[id] = task
+        lastShareRetryTask = task
+    }
+
+    /// Swipe › Delete: removes a shared item for good.
+    func deleteShare(_ item: ShareInbox.Item) {
+        ShareInbox.remove(item)
+        DefaultsShareRecordStore().set(nil, for: item.id)
+        refreshFailedShares()
     }
 }
 
 #if DEBUG
 extension AppModel {
+    /// UI tests (`-uitest.seedFailed YES`): two photos and two shared items that failed 3 times, for Couldn’t
+    /// read. The photo IDs aren't in any library; without full access they stay listed (nothing can tell they're gone).
+    func seedFailedForUITests() {
+        let context = container.mainContext
+        try? context.delete(model: ScannedPhoto.self)
+        let now = Date.now
+        let download = ScannedPhoto(localIdentifier: "uitest-failed-icloud", record: PhotoRecord(
+            isFinished: false, failedAttempts: ScanRetryPolicy.maxAttempts,
+            lastError: ScannedPhoto.loadFailurePrefix + ": offline", scannedAt: now))
+        let provider = ScannedPhoto(localIdentifier: "uitest-failed-provider", record: PhotoRecord(
+            isFinished: false, failedAttempts: ScanRetryPolicy.maxAttempts, lastError: "providerHTTP(status: 500)",
+            scannedAt: now.addingTimeInterval(-60)))
+        provider.failedProvider = AIProvider.claude.rawValue
+        context.insert(download)
+        context.insert(provider)
+        try? context.save()
+
+        let records = DefaultsShareRecordStore()
+        for item in ShareInbox.pending() { ShareInbox.remove(item) }
+        DefaultsShareRecordStore.removeAll()
+        let swatch = UIGraphicsImageRenderer(size: CGSize(width: 300, height: 300)).image { context in
+            UIColor(red: 1, green: 0.42, blue: 0.21, alpha: 1).setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 300, height: 300))
+        }.jpegData(compressionQuality: 0.8)
+        try? ShareInbox.save(imageJPEG: swatch, text: nil, url: nil)
+        try? ShareInbox.save(imageJPEG: nil, text: nil, url: URL(string: "https://example.com/event"))
+        for item in ShareInbox.pending() {
+            records.set(ShareRecord(tries: ShareImportPolicy.maxAttempts, stops: 0, lastTried: now,
+                                    provider: AIProvider.claude.rawValue), for: item.id)
+        }
+        scanner.refreshFailedCount(prune: false)
+        refreshFailedShares()
+    }
+
     /// UI tests (`-uitest.seedMissingPhoto YES`): an experience whose source photo isn't in the library, for the
     /// placeholder (shown only with full access).
     func seedMissingPhotoForUITests() {

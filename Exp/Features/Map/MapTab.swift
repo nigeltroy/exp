@@ -20,6 +20,10 @@ struct MapTab: View {
     @State private var selected: Experience?
     /// Where the map opens when there's no location yet and nothing saved: the user's country.
     @State private var fallback: MapCameraPosition = .rect(.world)
+    /// The failed counts when "<n> items couldn’t be read" was last dismissed: it shows again only for new ones.
+    @AppStorage("scan.failedNotice.photos") private var dismissedPhotos = 0
+    @AppStorage("scan.failedNotice.shares") private var dismissedShares = 0
+    @State private var showFailed = false
 
     var body: some View {
         Map(position: $position, selection: $selected) {
@@ -44,6 +48,18 @@ struct MapTab: View {
             }
         }
         .animation(.smooth, value: cardState)
+        // After retries bring the count down, only failures beyond the new count show the card again.
+        .onChange(of: scanner.failedCount) { lowerDismissed() }
+        .onChange(of: model.failedShares.count) { lowerDismissed() }
+        .sheet(isPresented: $showFailed) {
+            NavigationStack {
+                FailedPhotosView(onDone: { showFailed = false })
+            }
+            // Retry's toast shows over the sheet; the app's own overlay steps aside meanwhile.
+            .toastOverlay(inSheet: true)
+            .presentationDetents([.large])
+            .presentationDragIndicator(.visible)
+        }
         .task { await applyFallbackIfNeeded() }
         #if DEBUG
         // UI tests: `-uitest.openOnMap <name>` opens that experience's sheet, as tapping its pin would.
@@ -133,14 +149,32 @@ struct MapTab: View {
 
     // MARK: Status card
 
+    private var failedNotice: FailedNoticeState {
+        get { FailedNoticeState(photos: dismissedPhotos, shares: dismissedShares) }
+        nonmutating set {
+            dismissedPhotos = newValue.photos
+            dismissedShares = newValue.shares
+        }
+    }
+
+    /// After retries bring a count down, only failures beyond it show the card again. A count lowers its mark only
+    /// once it has loaded, so one arriving after the other can't bring a dismissed card back.
+    private func lowerDismissed() {
+        var notice = failedNotice
+        notice.lower(photos: scanner.hasLoadedFailedCount ? scanner.failedCount : nil,
+                     shares: model.hasLoadedFailedShares ? model.failedShares.count : nil)
+        failedNotice = notice
+    }
+
     private enum CardState: Equatable {
-        case merged, scanning, importing, empty, modelUnavailable, hidden
+        case merged, scanning, importing, failed, empty, modelUnavailable, hidden
     }
 
     private var cardState: CardState {
         if model.mergeNotice != nil { return .merged }
         if model.importingCount > 0 { return .importing }
-        if scanner.isScanning && experiences.isEmpty { return .scanning }
+        if scanner.isScanning && (experiences.isEmpty || scanner.isPersonRequested) { return .scanning }
+        if !scanner.isScanning && failedNotice.shows(photos: scanner.failedCount, shares: model.failedShares.count) { return .failed }
         if scanner.phase == .modelUnavailable && experiences.isEmpty { return .modelUnavailable }
         // The card goes away once the first experience appears.
         if experiences.isEmpty { return .empty }
@@ -161,6 +195,53 @@ struct MapTab: View {
                 }
                 ProgressBar(value: scanner.progress, height: 6)
                     .padding(.top, 14)
+                HStack {
+                    Text(scanner.clock.label(remaining: max(0, scanner.totalCount - scanner.processedCount)))
+                    Spacer()
+                }
+                .font(.caption)
+                .foregroundStyle(Color.muted)
+                .padding(.top, 8)
+            }
+        case .failed:
+            MapStatusCard {
+                HStack(alignment: .top, spacing: 12) {
+                    IconTile(systemImage: "exclamationmark.triangle", background: Color(hex: 0xFFEDE5), foreground: .alertOrange, glyphSize: 20)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("\(FailedCount.label(photos: scanner.failedCount, shares: model.failedShares.count)) couldn’t be read").font(.rowTitle)
+                        Text("exp. tried each one 3 times. Everything else is on your map.")
+                            .font(.caption)
+                            .foregroundStyle(Color.slate)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 8)
+                    Button {
+                        var notice = failedNotice
+                        notice.dismiss(photos: scanner.failedCount, shares: model.failedShares.count)
+                        failedNotice = notice
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Color.muted)
+                            .frame(width: 30, height: 30)
+                            .background(Color.groupedBackground, in: .circle)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Dismiss")
+                    .accessibilityIdentifier("map.failed.dismiss")
+                }
+                Button {
+                    showFailed = true
+                } label: {
+                    Text("Review")
+                        .font(.body(16, weight: .semibold, relativeTo: .callout))
+                        .foregroundStyle(Color.cobalt)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(Color.tint, in: .capsule)
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 14)
+                .accessibilityIdentifier("map.failed.review")
             }
         case .merged:
             if let notice = model.mergeNotice {
@@ -223,11 +304,11 @@ struct MapTab: View {
         }
     }
 
+    /// "Now on March · 120 of 1,240 photos"
     private var scanSubtitle: String {
-        if let month = scanner.currentMonthName {
-            return "Now on \(month). Experiences will appear here as they're found."
-        }
-        return "Experiences will appear here as they're found."
+        let counts = "\(scanner.processedCount.formatted()) of \(scanner.totalCount.formatted()) photos"
+        if let month = scanner.currentMonthName { return "Now on \(month) · \(counts)" }
+        return counts
     }
 }
 
