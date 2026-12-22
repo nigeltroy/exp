@@ -1,6 +1,6 @@
 # exp.
 
-Native SwiftUI iPhone app that turns the photos, screenshots and links you save into a map of experiences to try. iPhone only, iOS 26 minimum, no account, no backend.
+Native SwiftUI iPhone app that turns the photos, screenshots and links you save into a map of experiences to try. iPhone only, iOS 27 minimum, no account, no backend.
 
 ## Open and run
 

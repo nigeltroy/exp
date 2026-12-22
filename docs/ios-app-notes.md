@@ -1,6 +1,6 @@
 # exp. for iOS
 
-Native SwiftUI app built from the `exp-design` package (onboarding, tabs, Settings, FAQ) and its implementation spec. iPhone only, iOS 26 minimum, no account, no backend.
+Native SwiftUI app built from the `exp-design` package (onboarding, tabs, Settings, FAQ) and its implementation spec. iPhone only, iOS 27 minimum, no account, no backend.
 
 ## Open and run
 
@@ -91,3 +91,8 @@ Patterned on Nike's and Pillow's onboarding flows on Mobbin, where the chrome st
 - The old step fades out in place in 0.12 s. The new title, then the sheet content, slide 36 pt in from the direction of travel (`.onboardingEntrance`). With Reduce Motion on, they only fade.
 - The steps have explicit zIndex values. Without them, SwiftUI drew the leaving step behind the background, so it vanished instead of fading.
 - Fix (Dec 20): the shared sheet now moves with `.offset`, not `.padding`. Padding it off screen on Welcome and "You're set" made the stack taller than the screen and pushed the bottom button under the home indicator on steps 1 and 6. `OnboardingLayoutUITests` checks that the button ends above the home indicator. Debug builds accept `-uitest.onboardingStep N` to open onboarding at a given step.
+
+### iOS 27 minimum and on-device image reading (Dec 22)
+- The deployment target is iOS 27.0 (app and share extension), so the `#available(iOS 27, *)` branch for the search tab role is gone.
+- `AppleExtractor` now passes the photo to Apple's on-device model as an `Attachment` (Foundation Models multimodal prompting), alongside the Vision text and labels, with greedy sampling. If the image attempt fails with a `GenerationError` (for example the 4K context is exceeded), it retries once on the text alone, then skips the photo.
+- The shared extraction instructions ask every model to look at the photo itself (storefronts, signs, logos, menus, posters), not only the text read from it.

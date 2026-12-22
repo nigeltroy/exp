@@ -1,5 +1,7 @@
 import Foundation
 import FoundationModels
+import ImageIO
+import CoreGraphics
 
 /// Guided-generation schema for Apple's on-device model.
 @Generable(description: "One experience found in a photo, screenshot or shared post")
@@ -26,7 +28,8 @@ nonisolated struct GeneratedExperience {
     var eventDate: String
 }
 
-/// Default extractor: Vision text + labels, then Apple Foundation Models on device. Nothing leaves the iPhone.
+/// Default extractor: Apple Foundation Models on device, given the photo itself plus what Vision read from it
+/// (iOS 27 multimodal prompting). Nothing leaves the iPhone.
 nonisolated struct AppleExtractor: ExperienceExtractor {
     static var isAvailable: Bool {
         if case .available = SystemLanguageModel.default.availability { return true }
@@ -36,27 +39,50 @@ nonisolated struct AppleExtractor: ExperienceExtractor {
     func extract(from input: ExtractionInput) async throws -> ExtractedExperience? {
         guard Self.isAvailable else { throw ExtractionError.modelUnavailable }
 
-        // A fresh session per photo keeps each request independent and the context small.
-        let session = LanguageModelSession(instructions: ExtractionPrompt.instructions)
+        let prompt = ExtractionPrompt.userPrompt(for: input)
+        if let image = input.imageJPEG.flatMap(Self.cgImage(from:)) {
+            do {
+                return try await generate(prompt: prompt, image: image)
+            } catch is LanguageModelSession.GenerationError {
+                // The image can push the 4K on-device context over, or trip a guardrail. Try once more on
+                // the text Vision read before giving up on this photo.
+            }
+        }
         do {
-            let response = try await session.respond(
-                to: ExtractionPrompt.userPrompt(for: input),
-                generating: GeneratedExperience.self
-            )
-            let generated = response.content
-            return ExtractedExperience(
-                isExperience: generated.isExperience,
-                name: generated.name,
-                summary: generated.summary,
-                category: generated.category,
-                address: generated.address,
-                openingHours: generated.openingHours,
-                eventDate: generated.eventDate
-            )
-        } catch let error as LanguageModelSession.GenerationError {
+            return try await generate(prompt: prompt, image: nil)
+        } catch is LanguageModelSession.GenerationError {
             // Guardrail hits, unsupported language or an over-long context: skip this photo.
-            _ = error
             return nil
         }
+    }
+
+    /// A fresh session per photo keeps each request independent and the context small.
+    private func generate(prompt: String, image: CGImage?) async throws -> ExtractedExperience {
+        let session = LanguageModelSession(instructions: ExtractionPrompt.instructions)
+        let options = GenerationOptions(samplingMode: .greedy)
+        let generated: GeneratedExperience
+        if let image {
+            generated = try await session.respond(generating: GeneratedExperience.self, options: options) {
+                prompt
+                Attachment(image).label("photo")
+            }.content
+        } else {
+            generated = try await session.respond(to: prompt, generating: GeneratedExperience.self, options: options).content
+        }
+        return ExtractedExperience(
+            isExperience: generated.isExperience,
+            name: generated.name,
+            summary: generated.summary,
+            category: generated.category,
+            address: generated.address,
+            openingHours: generated.openingHours,
+            eventDate: generated.eventDate
+        )
+    }
+
+    /// The 1280 px JPEG the pipeline already made. The framework scales it for the model.
+    private static func cgImage(from jpeg: Data) -> CGImage? {
+        guard let source = CGImageSourceCreateWithData(jpeg as CFData, nil) else { return nil }
+        return CGImageSourceCreateImageAtIndex(source, 0, nil)
     }
 }
