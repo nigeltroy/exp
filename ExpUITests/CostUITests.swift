@@ -46,6 +46,8 @@ final class CostUITests: XCTestCase {
         let all = app.buttons["All photos"]
         XCTAssertTrue(all.waitForExistence(timeout: 5), "Rescan asks which photos")
         XCTAssertTrue(app.buttons["Photos with nothing found"].exists, "Rescan offers photos with nothing found")
+        let estimate = app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'All photos: '")).firstMatch
+        XCTAssertTrue(estimate.exists, "The dialog shows each choice's estimate")
         attach(app, "Rescan photos – dialog")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.06)).tap()
         XCTAssertTrue(all.waitForNonExistence(timeout: 3), "Tapping outside closes it without rescanning")

@@ -405,10 +405,11 @@ struct SettingsTab: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("settings.rescan")
             .confirmationDialog("Rescan photos?", isPresented: $confirmRescan, titleVisibility: .visible) {
-                Button(rescanTitle("Photos with nothing found", photos: rescanCounts.nothingFound)) {
+                // One-line titles: iOS draws only a button's first line here, so the estimates go in the message.
+                Button("Photos with nothing found") {
                     Task { await scanner.rescan(.nothingFound) }
                 }
-                Button(rescanTitle("All photos", photos: rescanCounts.all)) {
+                Button("All photos") {
                     Task { await scanner.rescan(.all) }
                 }
                 Button("Cancel", role: .cancel) {}
@@ -422,8 +423,9 @@ struct SettingsTab: View {
         }
     }
 
-    /// "Photos with nothing found\n420 photos · ≈ $5.21 · about 21 min" (no cost with Apple).
-    private func rescanTitle(_ title: String, photos: Int) -> String {
+    /// "Photos with nothing found: 420 photos · ≈ $5.21 · about 21 min" (no cost with Apple), one line in the
+    /// dialog's message per choice.
+    private func rescanEstimate(_ title: String, photos: Int) -> String {
         let provider = preferences.aiProvider
         var parts = ["\(ScanEstimate.count(photos)) photos"]
         if provider.needsKey { parts.append(Money.approx(usage.estimate(photos: photos, provider: provider))) }
@@ -431,8 +433,8 @@ struct SettingsTab: View {
         var line = parts.joined(separator: " · ")
         // Only one scope over what's left: say so on that one.
         let over = overLimit(rescanCounts.nothingFound) != overLimit(rescanCounts.all) && overLimit(photos)
-        if over { line += " · This costs more than what’s left of your limit." }
-        return "\(title)\n\(line)"
+        if over { line += "\nThis costs more than what’s left of your limit." }
+        return "\(title): \(line)"
     }
 
     private func overLimit(_ photos: Int) -> Bool {
@@ -450,6 +452,8 @@ struct SettingsTab: View {
         if overLimit(rescanCounts.nothingFound) && overLimit(rescanCounts.all), let left = usage.leftThisMonth(), let limit = usage.monthlyLimit {
             text += " Both cost more than the \(Money.plain(left)) left of your \(Money.limit(limit)) monthly limit. exp. pauses at the limit and carries on \(usage.nextResetLabel())."
         }
+        text += "\n\n" + rescanEstimate("Photos with nothing found", photos: rescanCounts.nothingFound)
+        text += "\n" + rescanEstimate("All photos", photos: rescanCounts.all)
         return text
     }
 
