@@ -190,21 +190,17 @@ final class SettingsUITests: XCTestCase {
         XCTAssertTrue(element.isHittable, "Could not scroll to \(element)", file: file, line: line)
     }
 
-    private func ensureToggleOn(_ toggle: XCUIElement) {
-        scrollTo(toggle)
-        guard (toggle.value as? String) != "1" else { return }
-        toggle.switches.firstMatch.exists ? toggle.switches.firstMatch.tap() : toggle.tap()
-        // First time: allow notifications in the system alert.
-        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        // iOS 27 doesn't always expose the notification prompt as an Alert, so match its button directly.
-        let allow = springboard.buttons.matching(NSPredicate(format: "label == %@", "Allow")).firstMatch
-        if allow.waitForExistence(timeout: 5) {
-            allow.tap()
-            _ = allow.waitForNonExistence(timeout: 5)
+    /// Turns a Settings toggle on. Notifications are granted by `-uitest.notificationsGranted`, so no
+    /// iOS prompt appears; but a tap straight after scrolling can be dropped while the list settles,
+    /// so tap again (up to 3 times) until the switch reads on.
+    private func ensureToggleOn(_ toggle: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        scrollTo(toggle, file: file, line: line)
+        let isOn = NSPredicate(format: "value == '1'")
+        for _ in 0..<3 where (toggle.value as? String) != "1" {
+            toggle.switches.firstMatch.exists ? toggle.switches.firstMatch.tap() : toggle.tap()
+            _ = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: isOn, object: toggle)], timeout: 4)
         }
-        let on = NSPredicate(format: "value == '1'")
-        expectation(for: on, evaluatedWith: toggle)
-        waitForExpectations(timeout: 10)
+        XCTAssertEqual(toggle.value as? String, "1", "\(toggle) didn't turn on", file: file, line: line)
     }
 
     /// The frame of the popover or sheet that holds a confirmation button.
