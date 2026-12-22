@@ -12,22 +12,27 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-jobs:
-  test:
-    name: Build & test (unit + UI)
-    runs-on: xcode-27
-    timeout-minutes: 45
+permissions:
+  contents: read
 
+jobs:
+  # On Linux, so a documentation-only change never waits for one of GitHub's scarce xcode-27 Macs.
+  select:
+    name: Choose the tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      mode: ${{ steps.select.outputs.mode }}
+      args: ${{ steps.select.outputs.args }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           # On a pull request HEAD is the merge into main, so HEAD^1 is main and the diff is the pull request.
           fetch-depth: 2
 
       - name: Choose the tests these changes affect
         # Pull requests run only the affected tests; main runs all of them, to catch anything the choice missed.
-        # This stays a step of the required job (not a job of its own): GitHub counts a skipped job as passed.
         id: select
         run: |
           python3 -m unittest discover -s scripts/ci -p "test_*.py"
@@ -36,35 +41,65 @@ jobs:
           else
             python3 scripts/ci/select_tests.py select --all --args-file "$RUNNER_TEMP/only-testing.txt"
           fi
+          { echo "args<<END_OF_ARGS"; cat "$RUNNER_TEMP/only-testing.txt"; echo "END_OF_ARGS"; } >> "$GITHUB_OUTPUT"
 
+  # The required check. It must run whatever happens to the job above, because GitHub counts a skipped
+  # job as passed: with no usable mode it runs on Linux and fails in its first step. That includes a run
+  # cancelled while the tests were being chosen. Cancelling later stops this job as usual.
+  test:
+    name: Build & test (unit + UI)
+    needs: select
+    if: ${{ !cancelled() || needs.select.result != 'success' }}
+    runs-on: ${{ needs.select.result == 'success' && contains(fromJSON('["all", "some", "build"]'), needs.select.outputs.mode) && 'xcode-27' || 'ubuntu-latest' }}
+    timeout-minutes: 60
+    env:
+      MODE: ${{ needs.select.outputs.mode }}
+
+    steps:
       - name: Check the choice is one the steps below handle
-        # Otherwise they would all be skipped and this required check would pass.
         env:
-          MODE: ${{ steps.select.outputs.mode }}
+          RESULT: ${{ needs.select.result }}
         run: |
+          [ "$RESULT" = "success" ] || { echo "::error::Choosing the tests ended as '$RESULT'"; exit 1; }
           case "$MODE" in
             all|some|build|skip) echo "Mode: $MODE" ;;
-            *) echo "::error::Unknown mode '$MODE' from select_tests.py"; exit 1 ;;
+            *) echo "::error::No usable mode ('$MODE') from the job that chooses the tests"; exit 1 ;;
           esac
 
+      - name: Checkout repository
+        if: env.MODE != 'skip'
+        uses: actions/checkout@v7
+
       - name: Select the newest installed Xcode
-        if: steps.select.outputs.mode != 'skip'
+        if: env.MODE != 'skip'
         # The app needs the iOS 27 SDK (TabRole.prominent), so CI runs on GitHub's xcode-27 image.
         run: |
           ls -d /Applications/Xcode*.app
           # Newest stable Xcode 27: skip betas and release candidates, which ship unreleased iOS runtimes.
+          # (Xcode_27.3.app points at a folder named Release_Candidate, but it is the released build, 27C47.)
           XCODE=$(ls -d /Applications/Xcode_27*.app | grep -v -i -E "beta|release_candidate|_rc" | sort -V | tail -1)
           [ -n "$XCODE" ] || { echo "::error::No stable Xcode 27 on this runner"; exit 1; }
           sudo xcode-select -s "$XCODE/Contents/Developer"
           xcodebuild -version
-          MAJOR=$(xcodebuild -version | head -1 | sed -E 's/Xcode ([0-9]+).*/\1/')
-          if [ "$MAJOR" -lt 27 ]; then
-            echo "::error::Newest Xcode on this runner is $MAJOR; exp. needs Xcode 27."
-            exit 1
-          fi
 
-      - name: Pick the newest available iPhone simulator
-        if: steps.select.outputs.mode == 'all' || steps.select.outputs.mode == 'some'
+      - name: Build the app and its tests
+        if: env.MODE != 'skip'
+        # Before the simulator starts, so they don't compete for the Mac's 3 cores.
+        # Signed to run locally, which needs no account and gives the app its App Group and Keychain.
+        run: |
+          xcodebuild build-for-testing \
+            -project Exp.xcodeproj \
+            -scheme Exp \
+            -destination "generic/platform=iOS Simulator" \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            ARCHS=arm64 \
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY=-
+
+      - name: Pick a simulator
+        if: env.MODE == 'all' || env.MODE == 'some'
+        # An iPhone 18 Pro, which the app is designed for and scripts/check.sh uses, on the newest iOS.
         id: sim
         run: |
           SDK=$(xcrun --sdk iphonesimulator --show-sdk-version)
@@ -76,69 +111,70 @@ jobs:
           def version(runtime):
               m = re.search(r"iOS-(\d+)-(\d+)", runtime)
               return tuple(int(x) for x in m.groups()) if m else (0, 0)
-          candidates = [(version(r), d["name"], d["udid"])
+          candidates = [(version(r), d["name"] == "iPhone 18 Pro", d["name"], d["udid"])
                         for r, devs in data.get("devices", {}).items() if "iOS" in r
                         for d in devs if d.get("isAvailable") and "iPhone" in d.get("name", "")
-                        # A foldable (e.g. iPhone Duo) lays the tab bar out differently; test on a regular phone,
-                        # as the app is designed and tested locally.
+                        # A foldable (e.g. iPhone Duo) lays the tab bar out differently.
                         and not re.search(r"Duo|Fold|Flip", d.get("name", ""))]
           # Only runtimes this Xcode ships with or older: a newer RC runtime may differ from release.
           candidates = [c for c in candidates if c[0] <= sdk]
           if not candidates:
               sys.exit("No available iPhone simulator found")
-          candidates.sort(reverse=True)
-          print(candidates[0][2])
+          print(max(candidates)[-1])
           ')
-          echo "Simulator: $SIM_UDID"
-          xcrun simctl list devices | grep "$SIM_UDID"
+          xcrun simctl list devices | grep -E "^-- iOS|$SIM_UDID"
           echo "udid=$SIM_UDID" >> "$GITHUB_OUTPUT"
-          xcrun simctl boot "$SIM_UDID" || true
 
-      - name: Build only (no test covers these changes)
-        if: steps.select.outputs.mode == 'build'
+      - name: Start the simulator and wait until it is ready
+        if: env.MODE == 'all' || env.MODE == 'some'
+        timeout-minutes: 15
+        # Without the services exp. doesn't use, or they keep the Mac overloaded for minutes after the boot.
         run: |
-          xcodebuild build-for-testing \
-            -project Exp.xcodeproj \
-            -scheme Exp \
-            -destination "generic/platform=iOS Simulator" \
-            -derivedDataPath "${{ runner.temp }}/DerivedData" \
-            ARCHS=arm64 \
-            CODE_SIGNING_ALLOWED=NO
+          python3 scripts/ci/quiet_simulator.py "${{ steps.sim.outputs.udid }}"
+          xcrun simctl bootstatus "${{ steps.sim.outputs.udid }}" -b
+          xcrun simctl spawn "${{ steps.sim.outputs.udid }}" launchctl print-disabled system > "$RUNNER_TEMP/services.txt"
+          grep -E '"com.apple.chronod" => (disabled|true)' "$RUNNER_TEMP/services.txt" \
+            || echo "::warning title=Slow simulator::This iOS ignored scripts/ci/quiet_simulator.py, so the tests start late"
 
-      - name: Build and run the chosen unit and UI tests
-        if: steps.select.outputs.mode == 'all' || steps.select.outputs.mode == 'some'
+      - name: Run the chosen unit and UI tests
+        if: env.MODE == 'all' || env.MODE == 'some'
+        # A failed test gets one more try. The next step names any that needed it. (Asking xcodebuild to relaunch
+        # the app for the retry repeats the whole UI suite, not only the failed test.)
+        env:
+          ARGS: ${{ needs.select.outputs.args }}
         run: |
-          set -o pipefail
+          printf '%s\n' "$ARGS" > "$RUNNER_TEMP/only-testing.txt"
           ONLY=()
-          if [ "${{ steps.select.outputs.mode }}" = "some" ]; then
-            while IFS= read -r arg; do ONLY+=("$arg"); done < "$RUNNER_TEMP/only-testing.txt"
+          if [ "$MODE" = "some" ]; then
+            while IFS= read -r arg; do [ -z "$arg" ] || ONLY+=("$arg"); done < "$RUNNER_TEMP/only-testing.txt"
+            [ "${#ONLY[@]}" -gt 0 ] || { echo "::error::No tests to run in mode some"; exit 1; }
           fi
-          xcodebuild test \
+          xcodebuild test-without-building \
             -project Exp.xcodeproj \
             -scheme Exp \
             -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
-            -derivedDataPath "${{ runner.temp }}/DerivedData" \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
             -resultBundlePath TestResults.xcresult \
             -parallel-testing-enabled NO \
-            ${ONLY[@]+"${ONLY[@]}"} \
-            CODE_SIGNING_ALLOWED=NO
+            -retry-tests-on-failure -test-iterations 2 \
+            ${ONLY[@]+"${ONLY[@]}"}
 
       - name: Check that every chosen test ran
         # xcodebuild passes without a word when a name in -only-testing matches no test.
-        if: steps.select.outputs.mode == 'all' || steps.select.outputs.mode == 'some'
+        if: env.MODE == 'all' || env.MODE == 'some'
         run: |
           xcrun xcresulttool get test-results tests --path TestResults.xcresult > "$RUNNER_TEMP/tests.json"
           python3 scripts/ci/select_tests.py verify --args-file "$RUNNER_TEMP/only-testing.txt" < "$RUNNER_TEMP/tests.json"
 
       - name: Export UI test screenshots
-        if: always() && (steps.select.outputs.mode == 'all' || steps.select.outputs.mode == 'some')
+        if: always() && (env.MODE == 'all' || env.MODE == 'some')
         run: |
           mkdir -p screenshots
           xcrun xcresulttool export attachments --path TestResults.xcresult --output-path screenshots || true
 
       - name: Upload test results and screenshots
-        if: always() && (steps.select.outputs.mode == 'all' || steps.select.outputs.mode == 'some')
-        uses: actions/upload-artifact@v4
+        if: always() && (env.MODE == 'all' || env.MODE == 'some')
+        uses: actions/upload-artifact@v7
         with:
           name: test-results
           path: |

@@ -189,6 +189,17 @@ class VerifyTests(unittest.TestCase):
         self.assertEqual(s.missing_tests([PLANNER, A], ran), [])
         self.assertEqual(s.missing_tests([FORMATTER, A, B], ran), [FORMATTER, B])
 
+    def test_names_tests_that_passed_only_on_the_second_try(self):
+        def case(name, *tries):
+            return {"nodeType": "Test Case", "name": name, "nodeIdentifier": name, "result": tries[-1],
+                    "children": [{"nodeType": "Repetition", "name": "Run", "result": t} for t in tries]}
+        results = {"testNodes": [{"nodeType": "Test Plan", "name": "Exp", "children": [
+            case("flaky()", "Failed", "Passed"), case("good()", "Passed"),
+            {"nodeType": "Test Case", "name": "each(_:)", "nodeIdentifier": "each(_:)", "result": "Passed", "children": [
+                {"nodeType": "Arguments", "name": "1", "result": "Passed", "children": [
+                    {"nodeType": "Test Case Run", "name": "Run 1", "result": "Failed"}]}]}]}]}
+        self.assertEqual(s.retried_tests(results), ["flaky()", "each(_:)"])
+
 
 if __name__ == "__main__":
     unittest.main()

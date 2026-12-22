@@ -1,0 +1,31 @@
+name: Retry when no Mac was free
+
+# GitHub cancels a job when no xcode-27 Mac picks it up within about 15 minutes ("The job was not acquired
+# by Runner"). Nothing ran, so nothing was learned: queue it again. Real failures are left alone.
+# Always runs the version on main.
+on:
+  workflow_run:
+    workflows: [iOS CI]
+    types: [completed]
+
+permissions:
+  actions: write
+  checks: read
+  contents: read
+  pull-requests: read
+
+jobs:
+  retry:
+    name: Queue it again
+    # 10 tries is about two and a half hours of waiting.
+    if: >-
+      contains(fromJSON('["failure", "cancelled"]'), github.event.workflow_run.conclusion)
+      && github.event.workflow_run.run_attempt < 10
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Run it again if the only problem was that no Mac was free
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci/retry_no_runner.py "$GITHUB_REPOSITORY" "${{ github.event.workflow_run.id }}"

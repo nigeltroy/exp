@@ -4,7 +4,7 @@ Native SwiftUI app built from the `exp-design` package (onboarding, tabs, Settin
 
 ## Open and run
 
-1. Open `Exp.xcodeproj` in Xcode 26 or later.
+1. Open `Exp.xcodeproj` in Xcode 27 or later.
 2. Select the **Exp** target › Signing & Capabilities and pick your team. Do the same for **ShareExtension**.
 3. The bundle IDs are `com.nigeltroy.exp` and `com.nigeltroy.exp.share`, sharing the App Group `group.com.nigeltroy.exp`. If you change them, change the App Group in both entitlements files (`Config/`) and in `Shared/ShareInbox.swift`, and the background task IDs in `Config/Exp-Info.plist` and `Exp/Services/Scanning/BackgroundScan.swift`.
 4. Run on a device with Apple Intelligence turned on to see on-device extraction. In the Simulator the flow, permissions and UI all work, but Apple's on-device model may be unavailable; the Map card then says so, and adding a provider key in Settings works instead.
