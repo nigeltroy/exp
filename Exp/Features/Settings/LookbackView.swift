@@ -69,7 +69,7 @@ struct LookbackView: View {
         .disabled(isRead || isCurrent || counts[range] == nil)
         .opacity(isRead ? 0.45 : 1)
         // The row sets its own 60 pt height; the List adds no vertical inset.
-        .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+        .listRowInsets(.vertical, 0)
         .accessibilityAddTraits(isCurrent ? [.isSelected] : [])
         .accessibilityIdentifier("lookback.row.\(range.rawValue)")
     }
