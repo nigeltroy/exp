@@ -30,6 +30,7 @@ final class LookbackUITests: XCTestCase {
         // Rows wait for their counts.
         let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: all)
         XCTAssertEqual(XCTWaiter().wait(for: [enabled], timeout: 10), .completed, "All photos should be enabled once counted")
+        XCTAssertEqual(all.frame.height, 60, accuracy: 1.5, "How far back rows are 60 pt, as on the board")
         attach(app, "How far back – list")
         all.tap()
         let cancel = app.alerts.buttons["Cancel"]

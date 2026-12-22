@@ -28,8 +28,8 @@ struct LookbackView: View {
             isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
             presenting: confirming
         ) { range in
+            // No .defaultAction: its filled style put cobalt text on a system-blue fill.
             Button(range.goBackTitle) { goBack(to: range) }
-                .keyboardShortcut(.defaultAction)
             Button("Cancel", role: .cancel) {}
         } message: { range in
             Text(confirmMessage(for: range))
@@ -59,13 +59,17 @@ struct LookbackView: View {
                         .foregroundStyle(Color.cobalt)
                 }
             }
-            .frame(minHeight: 60 - 16)
+            .padding(.vertical, 8)
+            .frame(minHeight: 60)
             .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        // Disabled rows aren't faded by the style: the current one is full strength, read ones 45%.
+        .buttonStyle(UnfadedRowButtonStyle())
         // Until the counts are in, the alert would say "about 0 more photos".
         .disabled(isRead || isCurrent || counts[range] == nil)
         .opacity(isRead ? 0.45 : 1)
+        // The row sets its own 60 pt height; the List adds no vertical inset.
+        .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
         .accessibilityAddTraits(isCurrent ? [.isSelected] : [])
         .accessibilityIdentifier("lookback.row.\(range.rawValue)")
     }
@@ -107,5 +111,13 @@ struct LookbackView: View {
         counts = await Task.detached {
             starts.compactMapValues { PhotoScanner.photoCount(since: $0) }
         }.value
+    }
+}
+
+/// A List row button with no automatic fade when disabled (the row sets its own look) and no press effect;
+/// it stays disabled for taps and VoiceOver.
+struct UnfadedRowButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
     }
 }
