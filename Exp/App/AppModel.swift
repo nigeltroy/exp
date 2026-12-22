@@ -173,42 +173,34 @@ final class AppModel {
         }
 
         let context = container.mainContext
-        let attempts = ShareAttempts()
-        for item in items {
-            do {
-                if let data = ShareInbox.imageData(for: item), let image = UIImage(data: data) {
-                    _ = try await pipeline.process(
-                        image: image,
-                        source: .shared,
-                        capturedAt: item.createdAt,
-                        sharedText: item.text,
-                        url: item.url,
-                        nearby: location.lastLocation,
-                        skipPrefilter: true,
-                        into: context
-                    )
-                } else {
-                    _ = try await pipeline.process(sharedText: item.text, url: item.url, nearby: location.lastLocation, into: context)
+        await ShareImportLoop.run(
+            items,
+            store: DefaultsShareRecordStore(),
+            read: { (item: ShareInbox.Item) in
+                do {
+                    if let data = ShareInbox.imageData(for: item), let image = UIImage(data: data) {
+                        _ = try await pipeline.process(
+                            image: image,
+                            source: .shared,
+                            capturedAt: item.createdAt,
+                            sharedText: item.text,
+                            url: item.url,
+                            nearby: location.lastLocation,
+                            skipPrefilter: true,
+                            into: context
+                        )
+                    } else {
+                        _ = try await pipeline.process(sharedText: item.text, url: item.url, nearby: location.lastLocation, into: context)
+                    }
+                } catch ExtractionError.modelUnavailable {
+                    throw ShareImportLoop.ReadError.modelUnavailable
+                } catch {
+                    throw ShareImportLoop.ReadError.failed(ScanFailure(error))
                 }
-                ShareInbox.remove(item)
-                attempts.set(nil, for: item.id)
-            } catch ExtractionError.modelUnavailable {
-                break // Keep the rest queued until the model is ready.
-            } catch {
-                // Offline, a provider outage or a rejected key: keep it (and the rest) for later. Anything else
-                // gets a few tries, so a share is never lost to a passing problem but isn't retried forever.
-                switch ShareImportPolicy.decide(ScanFailure(error), previousAttempts: attempts.count(for: item.id)) {
-                case .keepAndStop:
-                    return
-                case .keepAndContinue(let count):
-                    attempts.set(count, for: item.id)
-                case .drop:
-                    ShareInbox.remove(item)
-                    attempts.set(nil, for: item.id)
-                }
-            }
-            importingCount -= 1
-        }
+            },
+            remove: { ShareInbox.remove($0) },
+            onHandled: { importingCount -= 1 }
+        )
     }
 }
 

@@ -1,44 +1,130 @@
 import Foundation
 
-/// What to do with a shared item that couldn't be read. Outages and a rejected key aren't the item's fault, so
-/// it stays queued without using a try; anything else uses one of `maxAttempts` tries before it's dropped.
+/// A shared item's failed reads so far.
+nonisolated struct ShareRecord: Codable, Equatable, Sendable {
+    /// Failed tries. At `ScanRetryPolicy.maxAttempts` the item is dropped.
+    var tries = 0
+    /// Times a transient error (timeout, rate limit, provider down) stopped importing on this item without a try.
+    var stops = 0
+    /// When the last try failed: the item waits `ScanRetryPolicy.retryDelay` before the next.
+    var lastTried: Date?
+}
+
+/// What to do with a shared item that couldn't be read. Being offline, a rejected key or a cancel isn't the item's
+/// fault: it stays queued without using a try, however often. A transient error stops importing too, but on the
+/// third stop it uses a try and importing moves on, so one item can't hold up the queue. Anything else uses a try.
+/// After `maxAttempts` tries the item is dropped, and tries are an hour apart.
 nonisolated enum ShareImportPolicy {
     static let maxAttempts = ScanRetryPolicy.maxAttempts
+    static let maxStops = ScanRetryPolicy.maxInterruptions
 
     enum Decision: Equatable {
         /// Keep it and stop for now: the rest wait for the next launch or foreground.
         case keepAndStop
-        /// Keep it with one more try used, and go on to the next item.
-        case keepAndContinue(attempts: Int)
+        /// Keep it with a try used, and go on to the next item.
+        case keepAndContinue
         /// Tried `maxAttempts` times: remove it.
         case drop
     }
 
-    static func decide(_ failure: ScanFailure, previousAttempts: Int) -> Decision {
+    static func decide(_ failure: ScanFailure, record: inout ShareRecord, now: Date) -> Decision {
         switch failure {
-        case .cancelled, .offline, .needsDownload, .transient, .keyRejected:
+        case .cancelled, .offline, .needsDownload, .keyRejected:
             return .keepAndStop
+        case .transient:
+            record.stops += 1
+            guard record.stops >= maxStops else { return .keepAndStop }
+            record.stops = 0
+            return useTry(&record, now: now)
         case .counted:
-            let attempts = previousAttempts + 1
-            return attempts >= maxAttempts ? .drop : .keepAndContinue(attempts: attempts)
+            return useTry(&record, now: now)
         }
+    }
+
+    private static func useTry(_ record: inout ShareRecord, now: Date) -> Decision {
+        record.tries += 1
+        record.lastTried = now
+        return record.tries >= maxAttempts ? .drop : .keepAndContinue
+    }
+
+    /// Not tried yet, or the last try failed at least `retryDelay` ago.
+    static func mayTry(_ record: ShareRecord, now: Date) -> Bool {
+        guard let lastTried = record.lastTried else { return true }
+        return now.timeIntervalSince(lastTried) >= ScanRetryPolicy.retryDelay
     }
 }
 
-/// Failed tries per shared item, kept until the item is read or dropped.
-nonisolated struct ShareAttempts {
+/// Where `ShareRecord`s are kept: UserDefaults in the app, a dictionary in tests.
+nonisolated protocol ShareRecordStore {
+    func record(for id: UUID) -> ShareRecord
+    func set(_ record: ShareRecord?, for id: UUID)
+}
+
+nonisolated struct DefaultsShareRecordStore: ShareRecordStore {
     private let defaults: UserDefaults
-    private static let key = "share.attempts"
+    private static let key = "share.records"
 
     init(defaults: UserDefaults = .standard) { self.defaults = defaults }
 
-    func count(for id: UUID) -> Int {
-        (defaults.dictionary(forKey: Self.key)?[id.uuidString] as? Int) ?? 0
+    func record(for id: UUID) -> ShareRecord {
+        all()[id.uuidString] ?? ShareRecord()
     }
 
-    func set(_ count: Int?, for id: UUID) {
-        var all = defaults.dictionary(forKey: Self.key) ?? [:]
-        all[id.uuidString] = count
-        defaults.set(all, forKey: Self.key)
+    func set(_ record: ShareRecord?, for id: UUID) {
+        var records = all()
+        records[id.uuidString] = record
+        defaults.set(try? JSONEncoder().encode(records), forKey: Self.key)
+    }
+
+    private func all() -> [String: ShareRecord] {
+        defaults.data(forKey: Self.key).flatMap { try? JSONDecoder().decode([String: ShareRecord].self, from: $0) } ?? [:]
+    }
+}
+
+/// The import loop, apart from the inbox and the pipeline so it can be tested.
+enum ShareImportLoop {
+    enum ReadError: Error {
+        /// The model isn't ready: keep everything queued.
+        case modelUnavailable
+        case failed(ScanFailure)
+    }
+
+    /// Reads each item oldest first. `read` throws `ReadError`; `remove` takes an item out of the inbox.
+    /// `onHandled` is called for every item this pass is done with (read, dropped, kept or skipped).
+    static func run<Item: Identifiable>(
+        _ items: [Item],
+        store: ShareRecordStore,
+        now: () -> Date = { .now },
+        read: (Item) async throws -> Void,
+        remove: (Item) -> Void,
+        onHandled: () -> Void = {}
+    ) async where Item.ID == UUID {
+        for item in items {
+            var record = store.record(for: item.id)
+            // Failed less than an hour ago: leave it for later, and go on with the rest.
+            guard ShareImportPolicy.mayTry(record, now: now()) else { onHandled(); continue }
+            do {
+                try await read(item)
+                remove(item)
+                store.set(nil, for: item.id)
+            } catch ReadError.modelUnavailable {
+                return
+            } catch {
+                let failure: ScanFailure
+                if case ReadError.failed(let reason)? = error as? ReadError { failure = reason } else { failure = ScanFailure(error) }
+                let decision = ShareImportPolicy.decide(failure, record: &record, now: now())
+                switch decision {
+                case .keepAndStop:
+                    store.set(record, for: item.id)
+                    return
+                case .keepAndContinue:
+                    store.set(record, for: item.id)
+                case .drop:
+                    remove(item)
+                    store.set(nil, for: item.id)
+                }
+            }
+            onHandled()
+        }
     }
 }

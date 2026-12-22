@@ -109,6 +109,10 @@ Patterned on Nike's and Pillow's onboarding flows on Mobbin, where the chrome st
 ## Shared items survive outages
 
 - `AppModel.importSharedItems` used to delete a shared item on any error, so a share made offline, during a provider
-  outage or with a rejected key was lost. Now `ShareImportPolicy` keeps it (and stops, so the rest wait too) for
-  offline, iCloud, transient errors, a rejected key and cancellation. Other errors use one of 3 tries
-  (`ShareAttempts`, in UserDefaults) before the item is dropped.
+  outage or with a rejected key was lost. It now runs `ShareImportLoop` with `ShareImportPolicy`:
+  - Offline, iCloud, a rejected key and a cancel keep the item without using a try, however often, and stop the pass.
+  - A transient error (timeout, rate limit, provider down) stops the pass too, but the third stop on one item uses a
+    try and the pass moves on, so one item can't hold up the queue.
+  - Anything else uses a try. Tries are at least an hour apart (`ScanRetryPolicy.retryDelay`); an item tried less
+    than an hour ago is skipped and the rest are still read. The third try drops it.
+  - `ShareRecord` (tries, stops, last try) is kept in UserDefaults and cleared once the item is read or dropped.
