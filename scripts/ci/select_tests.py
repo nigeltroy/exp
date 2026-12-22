@@ -38,7 +38,8 @@ ASSETS = "Exp/Resources/Assets.xcassets/"
 # Built, but no test runs them. (A change here still builds the app.)
 BUILD_ONLY = ("ShareExtension/",)
 # Not part of the app or of how CI builds it.
-IGNORED = re.compile(r"^(docs/|[^/]+\.md$|\.gitignore$|LICENSE|\.github/PULL_REQUEST_TEMPLATE|scripts/check\.sh$)")
+IGNORED = re.compile(r"^(docs/|[^/]+\.md$|\.gitignore$|LICENSE|\.github/PULL_REQUEST_TEMPLATE|scripts/check\.sh$"
+                     r"|\.github/dependabot\.yml$|\.github/workflows/retry-no-runner\.yml$|scripts/ci/(test_)?retry_no_runner\.py$)")
 
 IDENT = re.compile(r"[A-Za-z_]\w*")
 TYPE_DECL = re.compile(r"\b(?:struct|class|enum|protocol|actor|typealias)\s+(?!func\b|var\b|let\b)(\w+)")
@@ -570,6 +571,23 @@ def tests_that_ran(results):
     return ran
 
 
+def retried_tests(results):
+    """Tests that failed once and then passed: worth a look, though they don't fail the run."""
+    retried = []
+
+    def visit(node):
+        children = node.get("children", [])
+        if node.get("nodeType") == "Test Case" and node.get("result") == "Passed" and any(
+                c.get("nodeType") == "Repetition" and c.get("result") == "Failed" for c in children):
+            retried.append(node.get("nodeIdentifier", node["name"]))
+        for child in children:
+            visit(child)
+
+    for node in results.get("testNodes", []):
+        visit(node)
+    return retried
+
+
 def missing_tests(selected, ran):
     return [t for t in selected if not any(r == t or r.startswith(t + "/") for r in ran)]
 
@@ -591,7 +609,10 @@ def main():
     if options.command == "verify":
         with open(options.args_file) as f:
             selected = [line.strip().split(":", 1)[1] for line in f if line.strip()]
-        ran = tests_that_ran(json.load(sys.stdin))
+        results = json.load(sys.stdin)
+        for test in retried_tests(results):
+            print(f"::warning title=Flaky test::{test} failed, then passed on its second try.")
+        ran = tests_that_ran(results)
         missing = missing_tests(selected, ran)
         if missing:
             sys.exit("::error::Selected but did not run: " + ", ".join(missing))

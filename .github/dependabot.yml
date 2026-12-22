@@ -1,0 +1,10 @@
+# Opens one pull request a month when a newer version of an action used in CI is out.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
