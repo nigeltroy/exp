@@ -196,11 +196,15 @@ final class SettingsUITests: XCTestCase {
         toggle.switches.firstMatch.exists ? toggle.switches.firstMatch.tap() : toggle.tap()
         // First time: allow notifications in the system alert.
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        let allow = springboard.alerts.buttons["Allow"]
-        if allow.waitForExistence(timeout: 3) { allow.tap() }
+        // iOS 27 doesn't always expose the notification prompt as an Alert, so match its button directly.
+        let allow = springboard.buttons.matching(NSPredicate(format: "label == %@", "Allow")).firstMatch
+        if allow.waitForExistence(timeout: 5) {
+            allow.tap()
+            _ = allow.waitForNonExistence(timeout: 5)
+        }
         let on = NSPredicate(format: "value == '1'")
         expectation(for: on, evaluatedWith: toggle)
-        waitForExpectations(timeout: 5)
+        waitForExpectations(timeout: 10)
     }
 
     /// The frame of the popover or sheet that holds a confirmation button.
