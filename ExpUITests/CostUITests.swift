@@ -50,7 +50,9 @@ final class CostUITests: XCTestCase {
         XCTAssertTrue(estimate.exists, "The dialog shows each choice's estimate")
         attach(app, "Rescan photos – dialog")
         let dismiss = app.otherElements["PopoverDismissRegion"]
-        if dismiss.exists { dismiss.tap() } else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75)).tap() }
+        // Tap beside the popover, never on it (its middle can be the menu itself).
+        let outside = CGVector(dx: 0.05, dy: 0.5)
+        (dismiss.exists ? dismiss : app).coordinate(withNormalizedOffset: outside).tap()
         XCTAssertTrue(all.waitForNonExistence(timeout: 3), "Tapping outside closes it without rescanning")
     }
 
