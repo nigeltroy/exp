@@ -250,11 +250,11 @@ struct SettingsTab: View {
                 CompactMenuRow(
                     "Time",
                     accessibilityTitle: "Morning digest time",
+                    identifier: "settings.morningTime",
                     selection: preferences.morningHour,
                     options: DigestHour.allCases,
                     label: \.label
                 )
-                .accessibilityIdentifier("settings.morningTime")
             }
 
             SettingsRow(systemImage: "calendar.badge.clock", tint: .tileWeekly, title: "Weekly digest") {
@@ -265,11 +265,11 @@ struct SettingsTab: View {
                 CompactMenuRow(
                     "Day",
                     accessibilityTitle: "Weekly digest day",
+                    identifier: "settings.weeklyDay",
                     selection: preferences.weeklyDay,
                     options: DigestDay.allCases,
                     label: \.fullLabel
                 )
-                .accessibilityIdentifier("settings.weeklyDay")
             }
 
             SettingsRow(systemImage: "mappin", tint: .tileNearby, title: "Nearby nudges", subtitle: location.access.settingsLabel) {
@@ -547,39 +547,43 @@ private struct PillLabel: View {
     }
 }
 
-/// A small pill that opens a menu: the value control for a sub-setting.
-/// Smaller than a full row's value so it reads as belonging to the row above.
 /// A sub-row whose whole width opens a menu of options (Time, Day), like the Access, Home and
 /// Accounts rows: the label on the left, the current value in a compact pill on the right.
 private struct CompactMenuRow<Option: Hashable & Identifiable>: View {
     let title: String
     let accessibilityTitle: String
+    let identifier: String
     @Binding var selection: Option
     let options: [Option]
     let label: KeyPath<Option, String>
 
-    init(_ title: String, accessibilityTitle: String, selection: Binding<Option>, options: [Option], label: KeyPath<Option, String>) {
+    init(_ title: String, accessibilityTitle: String, identifier: String, selection: Binding<Option>, options: [Option], label: KeyPath<Option, String>) {
         self.title = title
         self.accessibilityTitle = accessibilityTitle
+        self.identifier = identifier
         self._selection = selection
         self.options = options
         self.label = label
     }
 
     var body: some View {
-        Menu {
-            Picker(accessibilityTitle, selection: $selection) {
-                ForEach(options) { Text($0[keyPath: label]).tag($0) }
-            }
-        } label: {
-            SubSettingRow(title: title) {
-                PillLabel(text: selection[keyPath: label])
-            }
-            .contentShape(.rect)
+        // The visible row stays a plain SubSettingRow (so its list insets and its "Time"/"Day" text are
+        // unchanged); a clear Menu laid over the whole row makes all of it the tap target.
+        SubSettingRow(title: title) {
+            PillLabel(text: selection[keyPath: label])
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(accessibilityTitle)
-        .accessibilityValue(selection[keyPath: label])
+        .overlay {
+            Menu {
+                Picker(accessibilityTitle, selection: $selection) {
+                    ForEach(options) { Text($0[keyPath: label]).tag($0) }
+                }
+            } label: {
+                Color.clear.contentShape(.rect)
+            }
+            .accessibilityLabel(accessibilityTitle)
+            .accessibilityValue(selection[keyPath: label])
+            .accessibilityIdentifier(identifier)
+        }
     }
 }
 
