@@ -43,15 +43,18 @@ nonisolated struct AppleExtractor: ExperienceExtractor {
         if let image = input.imageJPEG.flatMap(Self.cgImage(from:)) {
             do {
                 return try await generate(prompt: prompt, image: image)
-            } catch is LanguageModelSession.GenerationError {
-                // The image can push the 4K on-device context over, or trip a guardrail. Try once more on
-                // the text Vision read before giving up on this photo.
+            } catch {
+                // The image can push the on-device context over, or trip a guardrail: try once more on the
+                // text Vision read. Anything else (rate limit, timeout, assets) is handled as below.
+                guard AppleFailure(error).action == .skipPhoto else { throw AppleFailure.mapped(error) }
             }
         }
         do {
             return try await generate(prompt: prompt, image: nil)
-        } catch is LanguageModelSession.GenerationError {
-            // Guardrail hits, unsupported language or an over-long context: skip this photo.
+        } catch {
+            // Context, guardrail, refusal or language: this photo can't be read on device, so it's read with
+            // nothing found. Rate limits and timeouts are rethrown so the scan counts them as a failed try.
+            guard AppleFailure(error).action == .skipPhoto else { throw AppleFailure.mapped(error) }
             return nil
         }
     }
@@ -86,3 +89,57 @@ nonisolated struct AppleExtractor: ExperienceExtractor {
         return CGImageSourceCreateImageAtIndex(source, 0, nil)
     }
 }
+
+/// How the scan treats an error from Apple's on-device model (iOS 27 error types).
+nonisolated enum AppleFailure: Equatable {
+    /// Context too long, guardrail, refusal, language or unsupported content: this photo can't be read
+    /// on device. With an image attached, retry on text; on text, give up on the photo.
+    case unreadable
+    /// Rate limited or timed out: try the photo again later.
+    case transient
+    /// The model's assets aren't on the device (yet): pause the scan until they are.
+    case modelUnavailable
+    /// Anything else.
+    case other
+
+    enum Action: Equatable {
+        case skipPhoto
+        case retryLater
+        case pauseScan
+    }
+
+    init(_ error: any Error) {
+        if case .assetsUnavailable = error as? SystemLanguageModel.Error {
+            self = .modelUnavailable
+            return
+        }
+        guard let error = error as? LanguageModelError else {
+            self = .other
+            return
+        }
+        switch error {
+        case .contextSizeExceeded, .guardrailViolation, .refusal, .unsupportedLanguageOrLocale,
+             .unsupportedCapability, .unsupportedTranscriptContent:
+            self = .unreadable
+        case .rateLimited, .timeout:
+            self = .transient
+        default:
+            self = .other
+        }
+    }
+
+    var action: Action {
+        switch self {
+        case .unreadable: .skipPhoto
+        case .transient, .other: .retryLater
+        case .modelUnavailable: .pauseScan
+        }
+    }
+
+    /// The error to rethrow for anything that isn't skipped: missing assets become `modelUnavailable`, so the
+    /// scan pauses and shared items stay queued; the rest are passed on and count as a failed try.
+    static func mapped(_ error: any Error) -> any Error {
+        AppleFailure(error).action == .pauseScan ? ExtractionError.modelUnavailable : error
+    }
+}
+
