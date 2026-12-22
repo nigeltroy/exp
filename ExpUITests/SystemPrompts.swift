@@ -15,19 +15,17 @@ extension XCTestCase {
     /// doesn't appear or doesn't go away, so a stuck alert can't cover the app for the tests after it.
     func allowFullPhotoAccess(file: StaticString = #filePath, line: UInt = #line) {
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        // iOS 27 nests a copy of each button inside the button, so always take the first match.
-        let byID = springboard.buttons["kTCCServicePhotos-allow-button"].firstMatch
-        let byLabel = springboard.buttons.matching(
-            NSPredicate(format: "label IN %@", ["Allow Full Access", "Allow Access to All Photos"])
-        ).firstMatch
-        let alert = springboard.alerts.firstMatch
+        // Match the allow button itself, by its stable identifier or its label. The prompt isn't always
+        // exposed as an Alert (iOS 27.3 draws it differently), and iOS 27 nests a copy of each button
+        // inside the button, so always take the first match.
+        let allow = springboard.buttons.matching(NSPredicate(
+            format: "identifier == %@ OR label IN %@",
+            "kTCCServicePhotos-allow-button", ["Allow Full Access", "Allow Access to All Photos"]
+        )).firstMatch
 
-        XCTAssertTrue(alert.waitForExistence(timeout: 5), "iOS Photos prompt did not appear", file: file, line: line)
-        let allow = byID.exists ? byID : byLabel
-        XCTAssertTrue(allow.waitForExistence(timeout: 2), "No Allow Full Access button on the Photos prompt",
-                      file: file, line: line)
+        XCTAssertTrue(allow.waitForExistence(timeout: 10), "iOS Photos prompt did not appear", file: file, line: line)
         allow.tap()
-        XCTAssertTrue(alert.waitForNonExistence(timeout: 5), "iOS Photos prompt is still on screen",
+        XCTAssertTrue(allow.waitForNonExistence(timeout: 5), "iOS Photos prompt is still on screen",
                       file: file, line: line)
     }
 }
