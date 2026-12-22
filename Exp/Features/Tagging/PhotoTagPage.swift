@@ -47,6 +47,7 @@ struct PhotoTagPage: View {
         .contentMargins(.bottom, 100, for: .scrollContent)
         .scrollDismissesKeyboard(.interactively)
         .scrollContentBackground(.hidden)
+        .modifier(TagFieldScroller())
         .background(Color.groupedBackground)
         .overlay(alignment: .bottom) {
             if !isKeyboardUp { pager }

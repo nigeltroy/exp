@@ -1,6 +1,8 @@
 #if DEBUG
+import Combine
 import SwiftData
 import SwiftUI
+import UIKit
 
 /// The tagging panel (design: VTagPanel), as List sections: what exp. did with a photo, Keep or Filter out, the
 /// words it read, its experiences, tags and notes. Shared by One photo and Experience detail. Every change saves
@@ -8,10 +10,11 @@ import SwiftUI
 struct PhotoTagPanel: View {
     let photoKey: String
 
-    private enum Field: Hashable { case missedName, newTag, notes }
+    nonisolated fileprivate enum Field: Hashable { case missedName, newTag, notes }
 
     @Environment(AppModel.self) private var model
     @Environment(Preferences.self) private var preferences
+    @Environment(\.tagFieldToShow) private var fieldToShow
     @State private var trace: PhotoTraceRecord?
     @State private var experiences: [Experience] = []
     /// The photo couldn't be loaded to run the filter on it again.
@@ -210,9 +213,16 @@ struct PhotoTagPanel: View {
                                  selected: missedCategory, isChanged: missedCategory != nil) { missedCategory = $0 }
                 }
                 .modifier(FindRowFrame())
-                .onAppear { focus = .missedName }
+                .id(Field.missedName)
+                .onAppear {
+                    focus = .missedName
+                    fieldToShow.wrappedValue = .missedName
+                }
                 .onChange(of: focus) { old, _ in if old == .missedName { saveMissed() } }
-                .onDisappear(perform: saveMissed)
+                .onDisappear {
+                    saveMissed()
+                    if fieldToShow.wrappedValue == .missedName { fieldToShow.wrappedValue = nil }
+                }
             }
             Button("Add one exp. missed") {
                 saveMissed()
@@ -261,6 +271,7 @@ struct PhotoTagPanel: View {
                 }
                 if isAddingTag { suggestions }
             }
+            .id(Field.newTag)
             .listRowInsets(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12))
         } header: {
             SectionHeader("Tags")
@@ -295,7 +306,11 @@ struct PhotoTagPanel: View {
             .textInputAutocapitalization(.never)
             .submitLabel(.done)
             .focused($focus, equals: .newTag)
-            .onAppear { focus = .newTag }
+            .onAppear {
+                focus = .newTag
+                fieldToShow.wrappedValue = .newTag
+            }
+            .onDisappear { if fieldToShow.wrappedValue == .newTag { fieldToShow.wrappedValue = nil } }
             .onChange(of: focus) { old, new in
                 guard old == .newTag, new != .newTag else { return }
                 saveTag()
@@ -365,6 +380,34 @@ struct PhotoTagPanel: View {
         } footer: {
             SectionFooter("Saved as you go, on this iPhone. A new category shows in the app right away; the rest is only for your export.")
         }
+    }
+}
+
+// MARK: - Keyboard
+
+extension EnvironmentValues {
+    /// The panel's row being typed in, for the list around it to keep above the keyboard.
+    @Entry fileprivate var tagFieldToShow: Binding<PhotoTagPanel.Field?> = .constant(nil)
+}
+
+/// On the list around a `PhotoTagPanel`. iOS only scrolls the text cursor clear of the keyboard, which cuts off the rest
+/// of the row: this brings all of it, with the tag suggestions, above the keyboard.
+struct TagFieldScroller: ViewModifier {
+    @State private var field: PhotoTagPanel.Field?
+
+    func body(content: Content) -> some View {
+        ScrollViewReader { proxy in
+            content
+                .environment(\.tagFieldToShow, $field)
+                // The keyboard is already up when moving from one field to the other.
+                .onChange(of: field) { show(proxy) }
+                .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in show(proxy) }
+        }
+    }
+
+    private func show(_ proxy: ScrollViewProxy) {
+        guard let field else { return }
+        withAnimation { proxy.scrollTo(field, anchor: .bottom) }
     }
 }
 

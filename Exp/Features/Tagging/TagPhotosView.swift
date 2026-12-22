@@ -252,7 +252,7 @@ struct TagPhotosView: View {
         let undo = tagging.setVerdict(verdict, for: picked)
         setSelecting(false)
         let answer = verdict == .keep ? "Keep" : "Filter out"
-        model.toast = ToastMessage(text: "\(count) \(count == 1 ? "photo" : "photos") marked \(answer).", undo: undo,
+        model.toast = ToastMessage(text: "\(count) \(count == 1 ? "photo" : "photos") marked \(answer).", undo: { undo() },
                                    duration: .seconds(5), plainUndo: true)
     }
 }

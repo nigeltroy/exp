@@ -141,8 +141,10 @@ struct ExperienceDetailView: View {
                 photoPage = index
                 showPhoto = true
             } label: {
-                SourcePhotoImage(photo: photo)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // The filled photo is larger than its frame: as an overlay it can't push the badge past the edge.
+                Color.clear
+                    .overlay { SourcePhotoImage(photo: photo) }
+                    .contentShape(.rect)
                     .clipShape(.rect(cornerRadius: Radius.tile, style: .continuous))
                     .overlay(alignment: .bottomTrailing) { ExpandBadge() }
             }
@@ -257,6 +259,9 @@ struct ExperienceDetailView: View {
         .scrollContentBackground(.hidden)
         .background(Color.groupedBackground)
         .tint(.cobalt)
+        #if DEBUG
+        .modifier(TagFieldScroller())
+        #endif
         .navigationDestination(item: $openFromViewer) { other in
             ExperienceDetailView(experience: other)
         }

@@ -74,6 +74,8 @@ final class PhotoTaggingUITests: XCTestCase {
         addTag.tap()
         let field = app.textFields["tagging.newTag"]
         XCTAssertTrue(field.waitForExistence(timeout: 3))
+        sleep(1)  // The list scrolls the field clear of the keyboard.
+        XCTAssertLessThanOrEqual(field.frame.maxY, app.keyboards.firstMatch.frame.minY, "The keyboard covers the field")
         attach(app, "One photo – add a tag")
         field.typeText("Hand-painted\n")
         XCTAssertTrue(app.buttons["Remove hand-painted"].waitForExistence(timeout: 3))

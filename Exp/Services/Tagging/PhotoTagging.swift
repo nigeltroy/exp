@@ -226,7 +226,7 @@ final class PhotoTagging {
     }
 
     /// Select › Keep or Filter out. Returns an undo that gives each photo back the answer it had.
-    func setVerdict(_ verdict: TagVerdict, for keys: Set<String>) -> @MainActor @Sendable () -> Void {
+    func setVerdict(_ verdict: TagVerdict, for keys: Set<String>) -> @MainActor () -> Void {
         let before = keys.reduce(into: [String: Entry?]()) { $0[$1] = .some(entries[$1]) }
         var changes: [String: Entry?] = [:]
         for key in keys where record(for: key).verdict != verdict {
