@@ -209,9 +209,9 @@ struct MergeAndSourceTests {
         #expect(shared.sourceAssetID == nil)
         #expect(shared.thumbnail == Data([1]))
         let pages = SourcePhoto.all(for: shared)
-        #expect(pages.map(\.thumbnail) == [Data([1]), nil])
-        #expect(pages.map(\.assetID) == [nil, "photo-1"])
-        #expect(pages.map(\.groupID) == ["share-1", "photo-1"])
+        #expect(pages.map { $0.thumbnail } == [Data([1]), nil])
+        #expect(pages.map { $0.assetID } == [nil, "photo-1"])
+        #expect(pages.map { $0.groupID } == ["share-1", "photo-1"])
     }
 
     /// Shares saved before `sharedImageID` (a thumbnail and no library photo) keep their picture first too.
@@ -229,7 +229,7 @@ struct MergeAndSourceTests {
                                      sourceAssetID: "photo-1", thumbnail: Data([2]))
         DuplicateFinder.merge(fromLibrary, into: shared)
         #expect(shared.sourceAssetID == "photo-1")
-        #expect(SourcePhoto.all(for: shared).map(\.assetID) == ["photo-1"])
+        #expect(SourcePhoto.all(for: shared).map { $0.assetID } == ["photo-1"])
     }
 
     /// Finds from one shared picture group together, like finds from one library photo.
@@ -247,7 +247,7 @@ struct MergeAndSourceTests {
         let pictureID: String? = "share-1"
         let group = try context.fetch(FetchDescriptor<Experience>(
             predicate: #Predicate { $0.sourceAssetID == pictureID || $0.sharedImageID == pictureID }))
-        #expect(Set(group.map(\.name)) == ["Hay", "Bread & Butter"])
+        #expect(Set(group.map { $0.name }) == ["Hay", "Bread & Butter"])
         #expect(group.allSatisfy { $0.firstPictureID == "share-1" })
     }
 
