@@ -61,6 +61,9 @@ final class ExperienceUITests: XCTestCase {
         XCTAssertTrue(app.buttons["toast.undo"].waitForExistence(timeout: 3), "A toast with Undo should show")
         let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: app.staticTexts["Corduroy Lounge"])
         XCTAssertEqual(XCTWaiter().wait(for: [gone], timeout: 3), .completed, "The reported experience should be removed")
+        let screen = app.windows.firstMatch.frame
+        let toastFrame = app.otherElements["toast"].firstMatch.frame
+        XCTAssertEqual(screen.maxY - toastFrame.maxY, 104, accuracy: 1.5, "The toast sits 104 pt above the screen's bottom edge")
         snapshot("Report – removed toast")
         app.buttons["toast.undo"].tap()
         XCTAssertTrue(app.staticTexts["Corduroy Lounge"].waitForExistence(timeout: 3), "Undo should bring it back")
@@ -177,6 +180,7 @@ final class ExperienceUITests: XCTestCase {
         app.staticTexts["Hollow Oak"].tap()
         let companion = app.buttons.matching(identifier: "detail.alsoInPhoto.row").firstMatch
         XCTAssertTrue(companion.waitForExistence(timeout: 3))
+        XCTAssertEqual(companion.frame.height, 60, accuracy: 1.5, "Also in this photo rows are 60 pt, as on the board")
         snapshot("Detail – also in this photo")
         let report = app.buttons["detail.report"]
         for _ in 0..<4 where !report.isHittable { app.swipeUp() }
@@ -193,6 +197,7 @@ final class ExperienceUITests: XCTestCase {
         let send = app.buttons["report.send"]
         XCTAssertTrue(send.waitForExistence(timeout: 3))
         snapshot("Report – sheet")
+        XCTAssertEqual(app.buttons["report.reason.category"].frame.height, 48, accuracy: 1.5, "Reasons are 48 pt rows, as on the board")
         app.buttons["report.reason.category"].tap()
         snapshot("Report – wrong category picked")
         app.buttons["Cancel"].tap()

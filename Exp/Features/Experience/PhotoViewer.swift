@@ -62,6 +62,9 @@ struct PhotoViewer: View {
                 }
                 .padding(.horizontal, 12)
                 .padding(.bottom, 34)
+                // 34 pt from the screen's bottom edge, not from above the home indicator.
+                .frame(maxHeight: .infinity, alignment: .bottom)
+                .ignoresSafeArea(.container, edges: .bottom)
                 .transition(.opacity)
             }
         }

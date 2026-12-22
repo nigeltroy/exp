@@ -40,10 +40,11 @@ struct ToastView: View {
         .padding(.horizontal, 16)
         .frame(minHeight: 52)
         .background(Color.ink.opacity(0.94), in: .rect(cornerRadius: 26, style: .continuous))
-        .padding(.horizontal, 16)
-        .padding(.bottom, 104)
+        // The element's frame is the visible capsule, before the outer padding.
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("toast")
+        .padding(.horizontal, 16)
+        .padding(.bottom, 104)
     }
 }
 
@@ -64,6 +65,9 @@ struct ToastOverlay: ViewModifier {
                     toast.undo?()
                     model.toast = nil
                 }
+                // 104 pt from the screen's bottom edge, not from above the home indicator.
+                .frame(maxHeight: .infinity, alignment: .bottom)
+                .ignoresSafeArea(.container, edges: .bottom)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }

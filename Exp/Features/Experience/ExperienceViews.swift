@@ -212,6 +212,8 @@ struct ExperienceDetailView: View {
                         NavigationLink(value: other) {
                             CompanionRow(experience: other, here: model.location.lastLocation)
                         }
+                        // The row sets its own 60 pt height; the List adds no vertical inset.
+                        .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
                         .accessibilityIdentifier("detail.alsoInPhoto.row")
                     }
                 } header: {
@@ -307,8 +309,8 @@ struct CompanionRow: View {
             }
             Spacer(minLength: 0)
         }
-        .frame(minHeight: 60 - 16)
         .padding(.vertical, 8)
+        .frame(minHeight: 60)
         .accessibilityElement(children: .combine)
     }
 }

@@ -44,10 +44,13 @@ struct ReportSheet: View {
                                         .foregroundStyle(Color.cobalt)
                                 }
                             }
-                            .frame(minHeight: 48 - 16)
+                            .padding(.vertical, 8)
+                            .frame(minHeight: 48)
                             .contentShape(.rect)
                         }
                         .buttonStyle(.plain)
+                        // The row sets its own 48 pt height; the List adds no vertical inset.
+                        .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
                         .accessibilityAddTraits(reason == option ? [.isSelected] : [])
                         .accessibilityIdentifier("report.reason.\(option.rawValue)")
                     }
