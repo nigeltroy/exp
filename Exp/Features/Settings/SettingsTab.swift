@@ -433,7 +433,9 @@ struct SettingsTab: View {
         var line = parts.joined(separator: " · ")
         // Only one scope over what's left: say so on that one.
         let over = overLimit(rescanCounts.nothingFound) != overLimit(rescanCounts.all) && overLimit(photos)
-        if over { line += "\nThis costs more than what’s left of your limit." }
+        if over, let left = usage.leftThisMonth(), let limit = usage.monthlyLimit {
+            line += "\nThis costs more than the \(Money.plain(left)) left of your \(Money.limit(limit)) monthly limit. exp. pauses at the limit and carries on \(usage.nextResetLabel())."
+        }
         return "\(title): \(line)"
     }
 
