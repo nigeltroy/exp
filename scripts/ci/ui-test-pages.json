@@ -1,0 +1,29 @@
+{
+  "pages": [
+    "MapTab", "TodoTab", "SearchTab", "SettingsTab",
+    "ExperienceDetailView", "PhotoViewer",
+    "HomeLocationView", "PhotoAccessSheet", "GoogleAccountsSheet",
+    "ProviderPickerView", "APIKeysView", "FAQView",
+    "OnboardingFlow", "WelcomeStep", "HowItWorksStep", "PrivacyStep",
+    "SourcesStep", "RemindersStep", "NearbyStep", "DoneStep"
+  ],
+  "tests": {
+    "TabTitleUITests/testTabTitlesSitHalfwayDown": ["ExpApp", "MapTab", "TodoTab", "SettingsTab"],
+
+    "ExperienceUITests/testPastEventsAreHiddenByDefaultOnEveryTab": ["TodoTab", "SearchTab"],
+    "ExperienceUITests/testDetailUsesGeneralCategoryAndExploredWording": ["TodoTab", "ExperienceDetailView"],
+    "ExperienceUITests/testPhotoOpensFullScreen": ["TodoTab", "ExperienceDetailView", "PhotoViewer"],
+
+    "SettingsUITests/testResetConfirmationIsAnchoredToResetButton": ["SettingsTab"],
+    "SettingsUITests/testDigestSubRowsAreCompact": ["SettingsTab"],
+    "SettingsUITests/testPhotosAsksForAccessLevelEveryTime": ["SettingsTab", "PhotoAccessSheet"],
+    "SettingsUITests/testHomeLocationCanBeSetAndRemoved": ["SettingsTab", "HomeLocationView"],
+    "SettingsUITests/testSettingsScreenshots": ["SettingsTab"],
+
+    "LimitedPhotoAccessUITests/testSelectedPhotosRowDoesNotOpenPicker": ["SettingsTab", "PhotoAccessSheet"],
+    "LimitedPhotoAccessUITests/testYoureSetHasNoSelectedPhotosCard": ["OnboardingFlow", "DoneStep"],
+
+    "OnboardingLayoutUITests/testBottomButtonIsOnScreenOnEveryStep": ["OnboardingFlow", "WelcomeStep", "HowItWorksStep", "PrivacyStep", "DoneStep"],
+    "OnboardingSourcesUITests/testPhotosCardAsksForLevelAndShowsCameraLocationTip": ["OnboardingFlow", "WelcomeStep", "HowItWorksStep", "PrivacyStep", "SourcesStep", "PhotoAccessSheet"]
+  }
+}
