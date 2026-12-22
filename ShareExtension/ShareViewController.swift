@@ -168,6 +168,8 @@ private struct ShareView: View {
             }
             .buttonStyle(.plain)
             .disabled(state.phase == .saving)
+            // .plain doesn't dim the custom label when disabled; the design shows it at 40% while adding.
+            .opacity(state.phase == .saving ? 0.4 : 1)
             .padding(.top, 8)
         }
         .padding(24)

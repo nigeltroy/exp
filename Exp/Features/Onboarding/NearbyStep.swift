@@ -127,11 +127,15 @@ private struct NearbyIllustration: View {
                     Spacer()
                     HStack(alignment: .center, spacing: 10) {
                         AppBadge(size: 32, cornerRadius: 8)
-                        Text("\(Text("2 min away:").font(.body(14, weight: .semibold, relativeTo: .subheadline))) the furniture store you snapped. Open until 6 PM.")
-                            .font(.bodySmall)
-                            .foregroundStyle(Color.ink)
-                            .lineSpacing(1)
-                            .fixedSize(horizontal: false, vertical: true)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("Nearby")
+                                .font(.body(14, weight: .semibold, relativeTo: .subheadline))
+                            Text("You’re close to the furniture store you snapped: Hollow Oak Furniture. Mon–Sat 10 AM–7 PM.")
+                                .font(.bodySmall)
+                                .lineSpacing(1)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .foregroundStyle(Color.ink)
                         Spacer(minLength: 0)
                     }
                     .padding(.vertical, 10)
@@ -140,7 +144,7 @@ private struct NearbyIllustration: View {
                     .padding(.horizontal, 16)
                     .padding(.bottom, 14)
                     .accessibilityElement(children: .combine)
-                    .accessibilityLabel("Sample notification: 2 min away: the furniture store you snapped. Open until 6 PM.")
+                    .accessibilityLabel("Sample notification: Nearby. You’re close to the furniture store you snapped: Hollow Oak Furniture. Mon–Sat 10 AM–7 PM.")
                 }
             }
         }

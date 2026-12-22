@@ -134,7 +134,7 @@ private struct ShareHintCard: View {
                         }
                 }
                 ShareTarget(label: "Notes") {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.unselectedDot)
+                    RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.placeholderTile)
                 }
                 Spacer(minLength: 0)
             }
