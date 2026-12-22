@@ -1,0 +1,70 @@
+import SwiftUI
+
+/// A short confirmation at the bottom of the screen, optionally with Undo ("Thanks. Hay was removed.").
+struct ToastMessage: Identifiable, Equatable {
+    let id = UUID()
+    var text: String
+    /// Shown as an "Undo" capsule when set.
+    var undo: (@MainActor () -> Void)?
+
+    static func == (lhs: ToastMessage, rhs: ToastMessage) -> Bool { lhs.id == rhs.id }
+}
+
+/// Dark pill: 16 pt side insets, 104 pt above the bottom, min height 52, radius 26, padding 10 by 16,
+/// rgba(11,15,46,0.94), white Inter 15, a #7CE0A3 checkmark, and an Undo capsule (34 tall, white at 14%).
+struct ToastView: View {
+    let toast: ToastMessage
+    let onUndo: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "checkmark")
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(Color(hex: 0x7CE0A3))
+            Text(toast.text)
+                .font(.body(15, relativeTo: .subheadline))
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if toast.undo != nil {
+                Button("Undo", action: onUndo)
+                    .font(.body(15, weight: .semibold, relativeTo: .subheadline))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 14)
+                    .frame(height: 34)
+                    .background(.white.opacity(0.14), in: .capsule)
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("toast.undo")
+            }
+        }
+        .padding(.vertical, 10)
+        .padding(.horizontal, 16)
+        .frame(minHeight: 52)
+        .background(Color.ink.opacity(0.94), in: .rect(cornerRadius: 26, style: .continuous))
+        .padding(.horizontal, 16)
+        .padding(.bottom, 104)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("toast")
+    }
+}
+
+/// Shows `AppModel.toast`. Display only: AppModel times it and announces it.
+struct ToastOverlay: ViewModifier {
+    @Environment(AppModel.self) private var model
+
+    func body(content: Content) -> some View {
+        content.overlay(alignment: .bottom) {
+            if let toast = model.toast {
+                ToastView(toast: toast) {
+                    toast.undo?()
+                    model.toast = nil
+                }
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.smooth, value: model.toast)
+    }
+}
+
+extension View {
+    func toastOverlay() -> some View { modifier(ToastOverlay()) }
+}

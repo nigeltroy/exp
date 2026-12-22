@@ -8,6 +8,7 @@ struct RootView: View {
         Group {
             if preferences.hasCompletedOnboarding {
                 MainTabView()
+                    .toastOverlay()
                     .transition(.opacity)
             } else {
                 OnboardingFlow()

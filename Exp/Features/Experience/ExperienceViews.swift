@@ -84,6 +84,7 @@ struct ExperienceDetailView: View {
     @State private var photoPage = 0
     /// Another experience picked in the photo viewer's panel.
     @State private var openFromViewer: Experience?
+    @State private var showReport = false
     /// Picked in the viewer's panel; opened once the viewer has closed.
     @State private var pendingOpen: Experience?
 
@@ -260,6 +261,9 @@ struct ExperienceDetailView: View {
                 }
             }
             Section {
+                Button("Report an issue") { showReport = true }
+                    .foregroundStyle(Color.cobalt)
+                    .accessibilityIdentifier("detail.report")
                 Button("Delete experience", role: .destructive) {
                     context.delete(experience)
                     try? context.save()
@@ -274,6 +278,11 @@ struct ExperienceDetailView: View {
         .tint(.cobalt)
         .navigationDestination(item: $openFromViewer) { other in
             ExperienceDetailView(experience: other)
+        }
+        .sheet(isPresented: $showReport) {
+            ReportSheet(experience: experience) { removed in
+                if removed { dismiss() }
+            }
         }
         .navigationTitle(experience.name)
         .navigationBarTitleDisplayMode(.inline)

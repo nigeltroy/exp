@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import UserNotifications
 import Observation
 import SwiftData
@@ -20,6 +21,29 @@ final class AppModel {
 
     /// Shared items waiting to be read (shown on the Map card while > 0).
     private(set) var importingCount = 0
+
+    /// A confirmation at the bottom of the screen (see `ToastOverlay`). AppModel owns its 4 s timer and the VoiceOver
+    /// announcement, so overlays on several layers (the app, a sheet) only display it and a closing sheet can't
+    /// cut it short.
+    var toast: ToastMessage? {
+        didSet {
+            guard let toast, toast != oldValue else { return }
+            AccessibilityNotification.Announcement(toast.text).post()
+            Task { [weak self] in
+                try? await Task.sleep(for: Self.toastDuration)
+                if self?.toast == toast { self?.toast = nil }
+            }
+        }
+    }
+
+    /// 4 s. UI tests can lengthen it (`-uitest.toastSeconds 15`) so a slow simulator doesn't miss Undo.
+    private static var toastDuration: Duration {
+        #if DEBUG
+        let seconds = UserDefaults.standard.double(forKey: "uitest.toastSeconds")
+        if seconds > 0 { return .seconds(seconds) }
+        #endif
+        return .seconds(4)
+    }
 
     /// A shared item that was already on the map: the Map card says so for 4 seconds ("Already on your map").
     /// Merges during a photo scan are silent.
@@ -64,6 +88,7 @@ final class AppModel {
     func bootstrap() async {
         #if DEBUG
         if UserDefaults.standard.bool(forKey: "uitest.seedExperiences") { seedForUITests() }
+        if UserDefaults.standard.bool(forKey: "uitest.seedMissingPhoto") { seedMissingPhotoForUITests() }
         #endif
         await permissions.refresh()
         await nearby.start()
@@ -105,6 +130,7 @@ final class AppModel {
         let context = container.mainContext
         try? context.delete(model: Experience.self)
         try? context.delete(model: ScannedPhoto.self)
+        try? context.delete(model: ExperienceReport.self)
         try? context.save()
         for provider in AIProvider.keyed { try? KeychainStore.shared.removeKey(for: provider) }
         let center = UNUserNotificationCenter.current()
@@ -237,6 +263,16 @@ final class AppModel {
 
 #if DEBUG
 extension AppModel {
+    /// UI tests (`-uitest.seedMissingPhoto YES`): an experience whose source photo isn't in the library, for the
+    /// placeholder (shown only with full access).
+    func seedMissingPhotoForUITests() {
+        let context = container.mainContext
+        let gone = Experience(name: "Paper Lantern", summary: "Tea house", category: .cafe, source: .photo,
+                              sourceAssetID: "uitest-missing-asset/L0/001")
+        context.insert(gone)
+        try? context.save()
+    }
+
     /// UI tests (`-uitest.seedExperiences YES`): a known set of experiences, replacing whatever is saved.
     func seedForUITests() {
         let context = container.mainContext

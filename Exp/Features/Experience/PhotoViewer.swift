@@ -188,7 +188,8 @@ private struct ExperiencesInPhotoPanel: View {
                     .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
-                .disabled(isCurrent)
+                // Not .disabled: that fades the row, and the design shows "Viewing" at full strength.
+                .allowsHitTesting(!isCurrent)
                 .accessibilityIdentifier("photoViewer.panel.row")
             }
         }

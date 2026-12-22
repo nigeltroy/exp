@@ -149,3 +149,26 @@ Design: canvas version 1797921980-a362, handoff `exp-design/handoffs/scanning-A-
 - One photo's finds are deduplicated only when name, date and address all match, so a poster's two dates stay two.
 - The viewer loads its panel once per page, resets zoom on a page change, and the detail pushes another experience
   only after the viewer has closed.
+
+## Report an issue (design B)
+
+- Detail's last card has "Report an issue" above "Delete experience"; To-do rows have it in the long-press menu.
+- `ReportSheet` lists seven reasons (`ReportReason`), a details box (500 characters, placeholder follows the reason) and
+  "Remove from exp.", which starts on for "Not a place or event" and "Same as another experience".
+- Send saves an `ExperienceReport` (SwiftData, on this iPhone only): experience id, source photo id, reason, details,
+  provider, date and whether it was removed. Nothing goes over the network.
+- Removing pops back to the list and shows a 4 s toast with Undo (`ToastOverlay`, driven by `AppModel.toast`). Undo
+  restores the experience from an `ExperienceSnapshot` and deletes the report. Keeping it shows "Thanks for the report."
+- Reports are not used yet; the photo pre-filter (point 5) will read them.
+
+### Report an issue: review fixes
+
+- Toasts also show inside the Map's detail sheet (`.toastOverlay()` on the sheet). AppModel owns the 4 s timer and the
+  VoiceOver announcement; overlays only display, so a closing sheet can't cut Undo short.
+- Undo refreshes plans, as Send does.
+- Each report keeps its own 256 px thumbnail (design: the footer's "with the photo" stays true after removal) and the
+  provider that read the experience (`Experience.foundBy`, set by the pipeline; Apple when it stood in).
+- Reset app deletes reports.
+- UI tests can open a Map sheet with `-uitest.openOnMap <name>`.
+- Toasts last 4 s; UI tests lengthen them with `-uitest.toastSeconds 15` so Undo can't expire on a slow simulator.
+- Each report also keeps the experience's name and shared picture ID, so a rescan can skip a removed find.

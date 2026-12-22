@@ -27,6 +27,8 @@ final class Experience {
     /// Finds from one picture shared to exp. share this ID ("share-<inbox item id>"), so a shared "10 best" screenshot
     /// groups its experiences like a library photo does. The picture itself is `thumbnail`.
     var sharedImageID: String?
+    /// `AIProvider.rawValue` of the provider that read it (Apple when a provider failed and Apple stood in).
+    var foundBy: String?
     /// Link shared into exp. (Instagram post, web page).
     var sourceURL: URL?
     @Attribute(.externalStorage) var thumbnail: Data?
