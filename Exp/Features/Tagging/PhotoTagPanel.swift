@@ -213,6 +213,8 @@ struct PhotoTagPanel: View {
                 }
                 .modifier(FindRowFrame())
                 .background(RowAboveKeyboard(isTyping: focus == .missedName))
+                // Under the whole row like the others, not only under the pill.
+                .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
                 .onAppear { focus = .missedName }
                 .onChange(of: focus) { old, _ in if old == .missedName { saveMissed() } }
                 .onDisappear(perform: saveMissed)
