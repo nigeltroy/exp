@@ -147,15 +147,15 @@ nonisolated enum PlaceResolver {
         var identifier: String?
     }
 
-    /// A MapKit result only counts as the place if its name is at least this close to the name that was read.
-    /// Without this, a search for a shop MapKit doesn't know returns whatever similar shop is nearby.
-    static let nameThreshold = 0.75
-
-    /// In order: the place by name around `location` (the photo's, one borrowed from photos taken around then,
-    /// or the phone's for something shared now), then around `home` (Settings › Home location), rejecting
-    /// matches more than 50 km away; then, only when an address was read, the place by name anywhere, and
-    /// finally the address itself. A bare name like "Joe's Pizza" could be anywhere, so it's never searched
-    /// worldwide. Every point-of-interest result must match the name that was read.
+    /// In order: the place by its name around `location` (the photo's, one borrowed from photos taken around
+    /// then, or the phone's for something shared now), then around `home` (Settings › Home location),
+    /// rejecting matches more than 50 km away. Then, when an address was read: the venue by that address text
+    /// (a concert's "Massey Hall"), the place by name anywhere, the venue anywhere, and finally the street
+    /// address itself. A bare name like "Joe's Pizza" could be anywhere, so it's never searched worldwide.
+    /// A point of interest only counts if its name carries every distinctive word that was read
+    /// (`NameMatch.resultMatches`), so a shop MapKit doesn't know isn't pinned to a similar shop nearby.
+    /// Only a place found by the experience's own name keeps MapKit's identifier; a venue found by address
+    /// doesn't, so two events there stay apart.
     static func resolve(_ extracted: ExtractedExperience, near location: CLLocation?, home: CLLocation? = nil) async -> Place? {
         let name = extracted.name.trimmingCharacters(in: .whitespacesAndNewlines)
         let address = extracted.address.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -168,11 +168,15 @@ nonisolated enum PlaceResolver {
 
         if !name.isEmpty {
             for anchor in anchors {
-                if let place = await searchPlace(query, named: name, around: anchor) { return place }
+                if let place = await searchPlace(query, named: name, around: anchor, keepsIdentifier: true) { return place }
             }
         }
         guard !address.isEmpty else { return nil }
-        if !name.isEmpty, let place = await searchPlace(query, named: name, around: nil) { return place }
+        for anchor in anchors {
+            if let place = await searchPlace(address, named: address, around: anchor, keepsIdentifier: false) { return place }
+        }
+        if !name.isEmpty, let place = await searchPlace(query, named: name, around: nil, keepsIdentifier: true) { return place }
+        if let place = await searchPlace(address, named: address, around: nil, keepsIdentifier: false) { return place }
         // The address alone: right street, though not a known place on the map.
         for anchor in anchors {
             if let place = await searchAddress(address, around: anchor) { return place }
@@ -180,13 +184,13 @@ nonisolated enum PlaceResolver {
         return await searchAddress(address, around: nil)
     }
 
-    /// The first point of interest whose name matches `name`.
-    private static func searchPlace(_ query: String, named name: String, around location: CLLocation?) async -> Place? {
+    /// The first point of interest whose name carries the distinctive words of `name`.
+    private static func searchPlace(_ query: String, named name: String, around location: CLLocation?, keepsIdentifier: Bool) async -> Place? {
         let items = await search(query, types: .pointOfInterest, around: location)
-        guard let item = items.first(where: { NameMatch.similarity($0.name ?? "", name) >= nameThreshold }) else { return nil }
+        guard let item = items.first(where: { NameMatch.resultMatches($0.name ?? "", readName: name) }) else { return nil }
         return Place(coordinate: item.location.coordinate,
                      address: item.address?.shortAddress ?? item.address?.fullAddress,
-                     identifier: item.identifier?.rawValue)
+                     identifier: keepsIdentifier ? item.identifier?.rawValue : nil)
     }
 
     private static func searchAddress(_ address: String, around location: CLLocation?) async -> Place? {

@@ -1,9 +1,10 @@
 import CoreLocation
 import Foundation
+import SwiftData
 import Testing
 @testable import Exp
 
-/// Names compare the way a person would read them.
+/// Names compare by their distinctive words, the way a person would read them.
 struct NameMatchTests {
     @Test(arguments: [
         ("Hollow Oak Furniture", "HOLLOW OAK FURNITURE CO."),
@@ -12,26 +13,38 @@ struct NameMatchTests {
         ("Bread & Butter", "Bread and Butter"),
         ("The Corduroy Lounge", "Corduroy Lounge"),
         ("Corduroy Lounge", "Corduroy Loungue"),
-        ("Joe's Pizza", "Joes Pizza")
+        ("Joe's Pizza", "Joes Pizza"),
+        ("The Shop", "The Shop")
     ])
     func sameNames(_ pair: (String, String)) {
-        #expect(NameMatch.isSameName(pair.0, pair.1), "\(pair.0) vs \(pair.1): \(NameMatch.similarity(pair.0, pair.1))")
+        #expect(NameMatch.isSameName(pair.0, pair.1), "\(pair.0) vs \(pair.1)")
     }
 
     @Test(arguments: [
         ("Hollow Oak Furniture", "Oak & Iron Furniture"),
         ("Corduroy Lounge", "Velvet Lounge"),
         ("Joe's Pizza", "Pizza Pizza"),
-        ("Hay", "Hayward Bakery")
+        ("Hay", "Hayward Bakery"),
+        ("Pizza", "Pizza Nova"),
+        ("Toronto", "Toronto Zoo"),
+        ("Bar", "Bar Raval"),
+        ("Art Gallery of Ontario", "Art Gallery of Hamilton"),
+        ("Summer Night Market", "Summer Light Market"),
+        ("Thai Express", "Sushi Express"),
+        ("The Shop", "The Other Shop")
     ])
     func differentNames(_ pair: (String, String)) {
-        #expect(!NameMatch.isSameName(pair.0, pair.1), "\(pair.0) vs \(pair.1): \(NameMatch.similarity(pair.0, pair.1))")
+        #expect(!NameMatch.isSameName(pair.0, pair.1), "\(pair.0) vs \(pair.1)")
     }
 
-    @Test func mapKitResultsMustCarryTheNameThatWasRead() {
-        // A nearby furniture store MapKit offers for a shop it doesn't know.
-        #expect(NameMatch.similarity("Oak & Iron Furniture", "Hollow Oak Furniture") < PlaceResolver.nameThreshold)
-        #expect(NameMatch.similarity("Hollow Oak Furniture Co", "Hollow Oak Furniture") >= PlaceResolver.nameThreshold)
+    @Test func mapResultsMustCarryEveryDistinctiveWordThatWasRead() {
+        // A nearby shop MapKit offers for one it doesn't know.
+        #expect(!NameMatch.resultMatches("Oak & Iron Furniture", readName: "Hollow Oak Furniture"))
+        #expect(!NameMatch.resultMatches("Pizza Nova", readName: "Pizza"))
+        #expect(!NameMatch.resultMatches("Art Gallery of Hamilton", readName: "Art Gallery of Ontario"))
+        // The real place, often with more in its name.
+        #expect(NameMatch.resultMatches("Hollow Oak Furniture – Queen St W", readName: "Hollow Oak Furniture Co"))
+        #expect(NameMatch.resultMatches("Massey Hall", readName: "Massey Hall"))
     }
 }
 
@@ -39,7 +52,9 @@ struct NameMatchTests {
 struct DuplicateRulesTests {
     private let queenStreet = CLLocationCoordinate2D(latitude: 43.6626, longitude: -79.3375)
     private let fiftyMetresOn = CLLocationCoordinate2D(latitude: 43.6630, longitude: -79.3375)
+    private let threeHundredMetresOn = CLLocationCoordinate2D(latitude: 43.6653, longitude: -79.3375)
     private let acrossTown = CLLocationCoordinate2D(latitude: 43.7000, longitude: -79.4000)
+    private let day = Date(timeIntervalSince1970: 1_780_000_000)
 
     private func key(_ name: String, _ category: ExperienceCategory = .restaurant, at coordinate: CLLocationCoordinate2D? = nil,
                      place: String? = nil, date: Date? = nil, image: Float? = nil) -> DuplicateKey {
@@ -50,34 +65,78 @@ struct DuplicateRulesTests {
         #expect(DuplicateRules.isDuplicate(key("Corduroy", place: "I1"), of: key("Corduroy Lounge & Bar", place: "I1")))
     }
 
-    @Test func sameNameCloseByIsADuplicate() {
-        #expect(DuplicateRules.isDuplicate(key("Corduroy Lounge", at: queenStreet), of: key("Corduroy Lounge", at: fiftyMetresOn)))
+    @Test func differentMapKitPlacesAreKeptEvenWhenCloseAndAlike() {
+        #expect(!DuplicateRules.isDuplicate(key("Pizza Nova", at: queenStreet, place: "I1"),
+                                            of: key("Pizza Nova", at: threeHundredMetresOn, place: "I2")))
     }
 
-    @Test func sameNameWithoutAPlaceIsADuplicate() {
-        // A brand with no shop: read twice from two screenshots.
-        #expect(DuplicateRules.isDuplicate(key("Emily Gao", .jewelry), of: key("EMILY GAO", .jewelry, at: queenStreet)))
+    @Test func aRecurringEventOnAnotherDayIsKeptEvenAtTheSamePlace() {
+        let nextWeek = day.addingTimeInterval(7 * 24 * 3600)
+        #expect(!DuplicateRules.isDuplicate(key("Night Market", .market, place: "I1", date: day),
+                                            of: key("Night Market", .market, place: "I1", date: nextWeek)))
+        #expect(DuplicateRules.isDuplicate(key("Night Market", .market, date: day),
+                                           of: key("Night Market", .market, date: day.addingTimeInterval(3600))))
+    }
+
+    @Test func sameNameCloseByIsADuplicate() {
+        #expect(DuplicateRules.isDuplicate(key("Corduroy Lounge", at: queenStreet), of: key("Corduroy Lounge", at: fiftyMetresOn)))
     }
 
     @Test func sameNameAcrossTownIsAnotherBranch() {
         #expect(!DuplicateRules.isDuplicate(key("Pizza Nova", at: queenStreet), of: key("Pizza Nova", at: acrossTown)))
     }
 
-    @Test func sameEventOnAnotherDayIsKept() {
-        let day = Date(timeIntervalSince1970: 1_780_000_000)
-        let nextWeek = day.addingTimeInterval(7 * 24 * 3600)
-        #expect(!DuplicateRules.isDuplicate(key("Night Market", .market, date: day), of: key("Night Market", .market, date: nextWeek)))
-        #expect(DuplicateRules.isDuplicate(key("Night Market", .market, date: day), of: key("Night Market", .market, date: day.addingTimeInterval(3600))))
+    @Test func sameNameWithoutAPlaceNeedsTheSameKindOrTheSamePicture() {
+        // A brand with no shop, read from two screenshots.
+        #expect(DuplicateRules.isDuplicate(key("Emily Gao", .jewelry), of: key("EMILY GAO", .jewelry, at: queenStreet)))
+        // "Hay" the furniture brand and a café called Hay.
+        #expect(!DuplicateRules.isDuplicate(key("Hay", .furniture), of: key("Hay", .cafe)))
+        #expect(DuplicateRules.isDuplicate(key("Hay", .furniture, image: 0.1), of: key("Hay", .cafe, image: 0.1)))
     }
 
-    @Test func aSimilarPhotoForgivesAMisreadName() {
-        // The same sign read as "Hollow Oak" and "Holow Oak Furn.".
-        #expect(!DuplicateRules.isDuplicate(key("Hollow Oak"), of: key("Holow Oak Furn")))
-        #expect(DuplicateRules.isDuplicate(key("Hollow Oak", image: 0.1), of: key("Holow Oak Furn", image: 0.1)))
+    @Test func aSimilarPictureNeverJoinsDifferentNames() {
+        // App screenshots look alike whatever place they show.
+        #expect(!DuplicateRules.isDuplicate(key("Thai Express", image: 0.05), of: key("Sushi Express", image: 0.05)))
+    }
+}
+
+/// Finding the saved duplicate in a store, and merging into it.
+@MainActor
+struct DuplicateFinderTests {
+    private func makeContext() throws -> ModelContext {
+        let container = try ModelContainer(for: Experience.self, ScannedPhoto.self,
+                                           configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        return ModelContext(container)
     }
 
-    @Test func aSimilarPhotoAloneIsNotEnough() {
-        // Two screenshots of the same app showing different places look alike.
-        #expect(!DuplicateRules.isDuplicate(key("Corduroy Lounge", image: 0.05), of: key("Harbourfront Jazz", image: 0.05)))
+    @Test func findsTheSavedOneAndFillsOnlyItsGaps() throws {
+        let context = try makeContext()
+        let saved = Experience(name: "Hollow Oak Furniture", summary: "Furniture store", category: .furniture,
+                               address: "1012 Queen St E", source: .photo)
+        context.insert(saved)
+        try context.save()
+
+        let new = Experience(name: "HOLLOW OAK FURNITURE CO.", summary: "Furniture", category: .furniture,
+                             address: "somewhere else", coordinate: .init(latitude: 43.6626, longitude: -79.3375),
+                             openingHours: "Mon–Sat 10 AM–7 PM", source: .screenshot, thumbnail: Data([1, 2, 3]))
+        let key = DuplicateKey(name: new.name, category: new.category, coordinate: new.coordinate)
+        let found = try #require(DuplicateFinder.existing(matching: key, featurePrint: nil, in: context))
+        #expect(found.id == saved.id)
+
+        DuplicateFinder.merge(new, into: found)
+        #expect(found.name == "Hollow Oak Furniture")
+        #expect(found.summary == "Furniture store")
+        #expect(found.address == "1012 Queen St E")
+        #expect(found.openingHours == "Mon–Sat 10 AM–7 PM")
+        #expect(found.latitude == 43.6626)
+        #expect(found.thumbnail == Data([1, 2, 3]))
+    }
+
+    @Test func findsNothingForADifferentPlace() throws {
+        let context = try makeContext()
+        context.insert(Experience(name: "Pizza Nova", summary: "Pizza", category: .restaurant, source: .photo))
+        try context.save()
+        let key = DuplicateKey(name: "Pizza", category: .restaurant)
+        #expect(DuplicateFinder.existing(matching: key, featurePrint: nil, in: context) == nil)
     }
 }
