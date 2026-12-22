@@ -21,10 +21,13 @@ struct SourcesStep: View {
                 appIcon: .photos,
                 title: "Photos",
                 subtitle: photoSubtitle,
-                note: showsPhotoNote ? "Granting full access scans the past year of photos from your gallery." : nil,
+                note: permissions.photos == .notDetermined ? "With full access, you choose how far back exp. reads." : nil,
                 isSelected: permissions.photos.canScan && preferences.photosEnabled,
                 action: photoCardTapped
             )
+            if permissions.photos == .full && preferences.photosEnabled {
+                LookbackCard()
+            }
             if permissions.photos.canScan && preferences.photosEnabled {
                 HomeCard()
                 CameraLocationTip()
@@ -75,10 +78,6 @@ struct SourcesStep: View {
         }
     }
 
-    private var showsPhotoNote: Bool {
-        permissions.photos == .notDetermined || (permissions.photos == .full && preferences.photosEnabled)
-    }
-
     /// `advance` is true from the main button: once iOS's prompt is answered, the flow moves on.
     /// Tapping the Photos card asks too but stays here, so Calendar can still be picked.
     private func requestPhotos(advance: Bool) {
@@ -89,7 +88,8 @@ struct SourcesStep: View {
             preferences.photosEnabled = access.canScan
             // Start reading right away so You're set can show progress.
             if access.canScan { scanner.start() }
-            if advance { await OnboardingAdvance.afterPrompt(onContinue) }
+            // With full access, stay so "How far back?" can be set; Continue then moves on.
+            if advance && access != .full { await OnboardingAdvance.afterPrompt(onContinue) }
         }
     }
 

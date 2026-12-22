@@ -18,6 +18,14 @@ final class OnboardingSourcesUITests: XCTestCase {
 
         photosCard(app).tap()
         allowFullPhotoAccess()
+        // Full access: "How far back?", six months picked.
+        let sixMonths = app.buttons["lookback.sixMonths"]
+        XCTAssertTrue(sixMonths.waitForExistence(timeout: 3), "How far back? should show with full access")
+        XCTAssertTrue(sixMonths.isSelected, "6 months is the default")
+        app.buttons["lookback.oneYear"].tap()
+        XCTAssertTrue(app.buttons["lookback.oneYear"].isSelected)
+        XCTAssertTrue(app.staticTexts["lookback.estimate"].exists)
+        attach(app, "Onboarding – how far back")
         assertHomeAndCameraTip(app)
         attach(app, "Onboarding – sources with camera tip")
         app.terminate()

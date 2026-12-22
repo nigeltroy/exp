@@ -5,7 +5,7 @@ import SwiftData
 import UIKit
 import CoreLocation
 
-/// Works through the photo library newest to oldest, back up to one year, skipping videos, in batches of
+/// Works through the photo library newest to oldest, back to the chosen start date (Settings › How far back), skipping videos, in batches of
 /// `batchSize` so memory stays flat however large the library is. With "Selected photos" it reads only the
 /// user's selection. Progress survives relaunches because every photo tried is recorded as a `ScannedPhoto`;
 /// one that fails is retried on later runs up to `ScanRetryPolicy.maxAttempts` times.
@@ -47,7 +47,8 @@ final class PhotoScanner: NSObject, PHPhotoLibraryChangeObserver {
     /// Settings › Home location, for photos with no location of their own or borrowed.
     @ObservationIgnored var homeLocation: () -> CLLocation? = { nil }
 
-    nonisolated static let lookback = DateComponents(year: -1)
+    /// The oldest photo date to read (Preferences.scanStartDate).
+    @ObservationIgnored var startDate: () -> Date = { ScanRange.default.startDate() }
 
     var progress: Double {
         guard totalCount > 0 else { return phase == .finished ? 1 : 0 }
@@ -127,7 +128,7 @@ final class PhotoScanner: NSObject, PHPhotoLibraryChangeObserver {
         let context = container.mainContext
         // A lazy fetch result: PhotoKit faults assets in as they're asked for, so a large library isn't
         // loaded into memory up front.
-        let assets = Self.fetchAssets()
+        let assets = Self.fetchAssets(since: ScanStartPolicy.startDate(chosen: startDate(), access: PhotoAccess(PHPhotoLibrary.authorizationStatus(for: .readWrite))))
         // Where you were when each photo was taken, from the photos that know (dates and coordinates only).
         let locations = PhotoLocationIndex.build(from: assets)
 
@@ -250,19 +251,47 @@ final class PhotoScanner: NSObject, PHPhotoLibraryChangeObserver {
         }
         try? context.save()
         refreshFailedCount()
-        if task != nil { needsAnotherPass = true } else { start(requestedByPerson: true) }
+        startOrQueuePass()
+    }
+
+    /// The person asked for photos the running pass didn't fetch (Retry, going further back): a running scan does
+    /// another pass when it ends, else a scan starts now.
+    func startOrQueuePass() {
+        if ScanStartPolicy.action(isRunning: task != nil) == .anotherPass { needsAnotherPass = true }
+        else { start(requestedByPerson: true) }
     }
 
 
-    /// Images from the last 12 months, newest first, as a lazy fetch result. Limited access returns only the
+    /// Images since `since`, newest first, as a lazy fetch result. Limited access returns only the
     /// user's selection.
-    nonisolated static func fetchAssets() -> PHFetchResult<PHAsset> {
+    nonisolated static func fetchAssets(since: Date) -> PHFetchResult<PHAsset> {
+        PHAsset.fetchAssets(with: .image, options: fetchOptions(since: since))
+    }
+
+    /// How many photos a scan back to `since` covers, for the How far back estimates.
+    /// Nil when exp. can't read the library (or access isn't decided, when a fetch could bring up the iOS prompt).
+    nonisolated static func photoCount(since: Date) -> Int? {
+        guard PhotoAccess(PHPhotoLibrary.authorizationStatus(for: .readWrite)).canScan else { return nil }
+        return fetchAssets(since: since).count
+    }
+
+    /// The oldest photo exp. can read, for "All photos".
+    nonisolated static func oldestPhotoDate() -> Date? {
+        guard PhotoAccess(PHPhotoLibrary.authorizationStatus(for: .readWrite)).canScan else { return nil }
+        let options = fetchOptions(since: .distantPast)
+        options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: true)]
+        options.fetchLimit = 1
+        return PHAsset.fetchAssets(with: .image, options: options).firstObject?.creationDate
+    }
+
+    private nonisolated static func fetchOptions(since: Date) -> PHFetchOptions {
         let options = PHFetchOptions()
-        let since = Calendar.current.date(byAdding: lookback, to: .now) ?? .distantPast
-        options.predicate = NSPredicate(format: "creationDate >= %@", since as NSDate)
+        if since > .distantPast {
+            options.predicate = NSPredicate(format: "creationDate >= %@", since as NSDate)
+        }
         options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
         options.includeHiddenAssets = false
-        return PHAsset.fetchAssets(with: .image, options: options)
+        return options
     }
 
     /// The photo at up to 1600 px, downloading it from iCloud if needed, or the error PhotoKit gave.

@@ -94,6 +94,10 @@ final class Preferences {
     /// around the same time) are looked up around here before falling back to text alone.
     /// To-do's "Past" filter, which every tab follows: dated experiences whose day has gone by. Off by default.
     var showPastEvents: Bool { didSet { defaults.set(showPastEvents, forKey: Key.showPast) } }
+    /// How far back photos are read. Only ever moves further back after onboarding.
+    var scanRange: ScanRange { didSet { defaults.set(scanRange.rawValue, forKey: Key.scanRange) } }
+    /// The oldest photo date to read, fixed when the range was chosen so the window doesn't creep forward.
+    var scanStartDate: Date { didSet { defaults.set(scanStartDate, forKey: Key.scanStart) } }
     var homeLocation: HomeLocation? {
         didSet { defaults.set(homeLocation.flatMap { try? JSONEncoder().encode($0) }, forKey: Key.home) }
     }
@@ -123,6 +127,8 @@ final class Preferences {
         hasAskedForAlwaysLocation = false
         homeLocation = nil
         showPastEvents = false
+        scanRange = .default
+        scanStartDate = ScanRange.default.startDate()
         load()
     }
 
@@ -141,7 +147,24 @@ final class Preferences {
         aiProvider = AIProvider(rawValue: defaults.string(forKey: Key.provider) ?? "") ?? .apple
         hasAskedForAlwaysLocation = defaults.bool(forKey: Key.askedAlways)
         showPastEvents = defaults.bool(forKey: Key.showPast)
+        // Before this setting, exp. read the past year.
+        scanRange = ScanRange(rawValue: defaults.string(forKey: Key.scanRange) ?? "")
+            ?? (defaults.bool(forKey: Key.onboarding) ? .oneYear : .default)
+        scanStartDate = defaults.object(forKey: Key.scanStart) as? Date ?? scanRange.startDate()
         homeLocation = defaults.data(forKey: Key.home).flatMap { try? JSONDecoder().decode(HomeLocation.self, from: $0) }
+    }
+
+    /// Onboarding: any range, counted from today.
+    func chooseScanRange(_ range: ScanRange, now: Date = .now) {
+        scanRange = range
+        scanStartDate = range.startDate(from: now)
+    }
+
+    /// Settings: only further back. The start date only ever moves earlier, so photos already read stay read.
+    func extendScanRange(to range: ScanRange, now: Date = .now) {
+        guard scanRange.canGoBack(to: range) else { return }
+        scanRange = range
+        scanStartDate = min(scanStartDate, range.startDate(from: now))
     }
 
     /// Developer builds: forget every choice, so the next screen is onboarding again.
@@ -165,9 +188,12 @@ final class Preferences {
         static let askedAlways = "location.askedAlways"
         static let home = "location.home"
         static let showPast = "filter.showPast"
+        static let scanRange = "scan.range"
+        static let scanStart = "scan.startDate"
 
         static let all = [onboarding, photos, calendar, googleCalendar, googleAccounts, morningEnabled, morningHour,
-                          weeklyEnabled, weeklyDay, nearby, provider, askedAlways, home, showPast]
+                          weeklyEnabled, weeklyDay, nearby, provider, askedAlways, home, showPast,
+                          scanRange, scanStart]
     }
 }
 

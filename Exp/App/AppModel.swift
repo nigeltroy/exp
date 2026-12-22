@@ -85,6 +85,7 @@ final class AppModel {
         scanner.configure(container: container, pipeline: pipeline) { [weak location] in location?.lastLocation }
         scanner.isEnabled = { [weak preferences] in preferences?.photosEnabled ?? true }
         scanner.homeLocation = { [weak preferences] in preferences?.homeLocation?.location }
+        scanner.startDate = { [weak preferences] in preferences?.scanStartDate ?? ScanRange.default.startDate() }
         nearby.onFirstNudgeDue = { [weak self] in self?.askForAlwaysIfDue() }
     }
 

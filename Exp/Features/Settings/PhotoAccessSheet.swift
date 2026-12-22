@@ -182,7 +182,7 @@ enum PhotoChoice: String, CaseIterable, Identifiable {
         switch self {
         case .off: "exp. doesn't look at your photos. You can still share photos into exp."
         case .selected: "Only the photos you pick."
-        case .full: "Scans the past year of photos, newest first."
+        case .full: "Photos newest first, as far back as you chose."
         }
     }
 

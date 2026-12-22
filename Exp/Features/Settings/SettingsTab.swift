@@ -65,6 +65,7 @@ struct SettingsTab: View {
                 case .provider: ProviderPickerView()
                 case .keys: APIKeysView(onChange: { keysVersion += 1 })
                 case .home: HomeLocationView()
+                case .lookback: LookbackView()
                 }
             }
             .sheet(isPresented: $showPhotoAccess) {
@@ -170,7 +171,7 @@ struct SettingsTab: View {
         } header: {
             SectionHeader("Sources")
         } footer: {
-            SectionFooter("exp. scans up to a year of photos, newest first. For better places, turn on location for Camera in iOS Settings › Privacy & Security › Location Services › Camera, and set Home for photos that have no location. Google Calendar is read through the Google accounts added in iOS Settings › Apps › Calendar › Calendar Accounts.")
+            SectionFooter("exp. reads photos newest first, back to the time set under Reading photos › How far back. For better places, turn on location for Camera in iOS Settings › Privacy & Security › Location Services › Camera, and set Home for photos that have no location. Google Calendar is read through the Google accounts added in iOS Settings › Apps › Calendar › Calendar Accounts.")
         }
     }
 
@@ -329,7 +330,7 @@ struct SettingsTab: View {
         }
     }
 
-    // MARK: AI
+    // MARK: Reading photos
 
     private var aiSection: some View {
         Section {
@@ -347,10 +348,22 @@ struct SettingsTab: View {
                         .foregroundStyle(Color.muted)
                 }
             }
+            // Only with full access: Selected photos reads every picked photo however old, and without access
+            // there's nothing to count.
+            if permissions.photos == .full {
+                NavigationLink(value: SettingsRoute.lookback) {
+                    SettingsRow(systemImage: "clock.arrow.circlepath", tint: .navy, title: "How far back") {
+                        Text(preferences.scanRange.label)
+                            .font(.body(15, relativeTo: .subheadline))
+                            .foregroundStyle(Color.muted)
+                    }
+                }
+                .accessibilityIdentifier("settings.lookback")
+            }
         } header: {
-            SectionHeader("AI")
+            SectionHeader("Reading photos")
         } footer: {
-            SectionFooter("Apple’s built-in AI works locally. Add a Claude, Gemini or OpenAI key to use that provider instead.")
+            SectionFooter("Apple reads photos on your iPhone for free. With your own Claude, Gemini or OpenAI key, each photo is sent to that provider and billed to your key.")
         }
     }
 
@@ -383,6 +396,7 @@ enum SettingsRoute: Hashable {
     case provider
     case keys
     case home
+    case lookback
 }
 
 private enum SettingsPrompt: String, Identifiable {

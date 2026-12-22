@@ -68,15 +68,18 @@ private struct WhiteCard<Content: View>: View {
     }
 }
 
-/// "Scanning the past year", a bar from this month back to a year ago, and the experiences found so far.
+/// "Scanning the last 6 months", a bar from this month back to the start month, and the experiences found so far.
 private struct FullScanCard: View {
     @Environment(PhotoScanner.self) private var scanner
+    @Environment(Preferences.self) private var preferences
+    /// For All: the month of the oldest photo.
+    @State private var oldestPhoto: Date?
     @Query(sort: \Experience.createdAt, order: .reverse) private var experiences: [Experience]
 
     var body: some View {
         WhiteCard {
             HStack(alignment: .firstTextBaseline) {
-                Text("Scanning the past year").font(.cardTitle)
+                Text(preferences.scanRange.scanningTitle).font(.cardTitle)
                 Spacer()
                 Text("Newest first").font(.caption).foregroundStyle(Color.slate)
             }
@@ -84,7 +87,9 @@ private struct FullScanCard: View {
             HStack {
                 Text(Date.now, format: .dateTime.month(.abbreviated).year())
                 Spacer()
-                Text(Calendar.current.date(byAdding: .year, value: -1, to: .now) ?? .now, format: .dateTime.month(.abbreviated).year())
+                if let start = preferences.scanRange == .all ? oldestPhoto : preferences.scanStartDate {
+                    Text(start, format: .dateTime.month(.abbreviated).year())
+                }
             }
             .font(.caption)
             .foregroundStyle(Color.slate)
@@ -107,6 +112,10 @@ private struct FullScanCard: View {
                 }
                 .animation(.smooth, value: experiences.count)
             }
+        }
+        .task(id: preferences.scanRange) {
+            guard preferences.scanRange == .all else { return }
+            oldestPhoto = await Task.detached { PhotoScanner.oldestPhotoDate() }.value
         }
     }
 }
