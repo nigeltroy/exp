@@ -110,6 +110,7 @@ final class AppModel {
             experience.latitude = place.coordinate.latitude
             experience.longitude = place.coordinate.longitude
             if experience.address == nil { experience.address = place.address }
+            if experience.placeID == nil { experience.placeID = place.identifier }
         }
         try? context.save()
         await refreshPlans()

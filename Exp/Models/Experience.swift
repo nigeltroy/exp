@@ -25,6 +25,11 @@ final class Experience {
     /// Link shared into exp. (Instagram post, web page).
     var sourceURL: URL?
     @Attribute(.externalStorage) var thumbnail: Data?
+    /// MapKit's identifier for the place, when it was found on the map. Two finds with the same one are the same place.
+    var placeID: String?
+    /// Vision feature print of the source picture (archived `VNFeaturePrintObservation`), to spot the same
+    /// picture or sign found twice.
+    @Attribute(.externalStorage) var featurePrint: Data?
     var createdAt: Date
     var isDone: Bool
     var doneAt: Date?
