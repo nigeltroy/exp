@@ -42,10 +42,13 @@ final class CostUITests: XCTestCase {
         let rescan = app.buttons["settings.rescan"]
         for _ in 0..<4 where !rescan.isHittable { app.swipeUp() }
         rescan.tap()
-        let cancel = app.buttons["Cancel"]
-        XCTAssertTrue(cancel.waitForExistence(timeout: 5), "Rescan asks which photos")
+        // iOS shows the dialog as a menu by the row, with no Cancel button: tapping outside dismisses it.
+        let all = app.buttons["All photos"]
+        XCTAssertTrue(all.waitForExistence(timeout: 5), "Rescan asks which photos")
+        XCTAssertTrue(app.buttons["Photos with nothing found"].exists, "Rescan offers photos with nothing found")
         attach(app, "Rescan photos – dialog")
-        cancel.tap()
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.06)).tap()
+        XCTAssertTrue(all.waitForNonExistence(timeout: 3), "Tapping outside closes it without rescanning")
     }
 
     func testMapPausedAtTheLimit() throws {
