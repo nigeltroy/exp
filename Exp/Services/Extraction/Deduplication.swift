@@ -72,8 +72,9 @@ nonisolated enum NameMatch {
     /// (it may add more: "Hollow Oak Furniture – Queen St W"), or it's the same name (`isSameName`). So
     /// "Massey Hall" doesn't take "Massey College", and "Hollow Oak Furniture" doesn't take "Hollow Oak Café".
     static func resultMatches(_ resultName: String, readName: String) -> Bool {
+        // A name of descriptors only ("Pizza") must be the same name, or "Pizza Nova" would do.
+        if distinctiveWords(readName).isEmpty { return isSameName(resultName, readName) }
         let read = words(readName).filter { !functionWords.contains($0) }
-        guard !read.isEmpty else { return false }
         return covers(read, words(resultName)) || isSameName(resultName, readName)
     }
 

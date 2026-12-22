@@ -175,10 +175,10 @@ nonisolated enum PlaceResolver {
         // "Massey Hall, 178 Victoria St, Toronto": the venue is the part before the first comma.
         let venue = Self.venueName(in: address)
         for anchor in anchors {
-            if let place = await searchPlace(address, named: venue, around: anchor, keepsIdentifier: false) { return place }
+            if let place = await searchVenue(address, named: venue, around: anchor) { return place }
         }
         if !name.isEmpty, let place = await searchPlace(query, named: name, around: nil, keepsIdentifier: true) { return place }
-        if let place = await searchPlace(address, named: venue, around: nil, keepsIdentifier: false) { return place }
+        if let place = await searchVenue(address, named: venue, around: nil) { return place }
         // The address alone: right street, though not a known place on the map.
         for anchor in anchors {
             if let place = await searchAddress(address, around: anchor) { return place }
@@ -189,6 +189,16 @@ nonisolated enum PlaceResolver {
     /// The venue in an address as read: the part before the first comma.
     static func venueName(in address: String) -> String {
         address.split(separator: ",", maxSplits: 1).first.map { $0.trimmingCharacters(in: .whitespaces) } ?? address
+    }
+
+    /// A venue named at the start of the address. Only the same name counts: the part before the comma is
+    /// often a city or a street ("Toronto, ON", "Queen St W, Toronto"), which must not take "Toronto Zoo" or a
+    /// shop on Queen St W. The address search after this finds those. The venue's identifier isn't kept, so
+    /// two events there stay apart.
+    private static func searchVenue(_ query: String, named venue: String, around location: CLLocation?) async -> Place? {
+        let items = await search(query, types: .pointOfInterest, around: location)
+        guard let item = items.first(where: { NameMatch.isSameName($0.name ?? "", venue) }) else { return nil }
+        return Place(coordinate: item.location.coordinate, address: item.address?.shortAddress ?? item.address?.fullAddress)
     }
 
     /// The point of interest that is `name` (`NameMatch.bestResult`).

@@ -74,7 +74,12 @@ struct NameMatchTests {
     @Test(arguments: ["Massey Hall", "Massey Hall, Toronto", "Massey Hall, 178 Victoria St, Toronto"])
     func theVenueIsThePartBeforeTheFirstComma(_ address: String) {
         #expect(PlaceResolver.venueName(in: address) == "Massey Hall")
-        #expect(NameMatch.resultMatches("Massey Hall", readName: PlaceResolver.venueName(in: address)))
+        #expect(NameMatch.isSameName("Massey Hall", PlaceResolver.venueName(in: address)))
+    }
+
+    @Test func aCityOrStreetBeforeTheCommaIsNotAVenue() {
+        #expect(!NameMatch.isSameName("Toronto Zoo", PlaceResolver.venueName(in: "Toronto, ON")))
+        #expect(!NameMatch.isSameName("Queen St W Barbers", PlaceResolver.venueName(in: "Queen St W, Toronto")))
     }
 }
 
