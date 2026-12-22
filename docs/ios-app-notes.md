@@ -105,3 +105,10 @@ Patterned on Nike's and Pillow's onboarding flows on Mobbin, where the chrome st
 - After a pause the scanner resumes by itself after the rate limit's reset time, or after 5, 15, then 60 minutes while passes keep reading nothing (`pauseDelay(afterFruitlessPasses:)`), back to 5 once a photo is read. A retry asked for during a run that then pauses goes ahead at once. Any `start()` before then (foreground, background task, new photos) resumes it at once, except that automatic starts wait out a rate limit's reset time (`ScanResumePolicy`); `retryFailed()` never waits.
 - `retryFailed()` during a scan queues another pass, so photos the run already passed are read too.
 - Progress starts from the photos settled on earlier runs and is set exactly when the scan finishes.
+
+## Shared items survive outages
+
+- `AppModel.importSharedItems` used to delete a shared item on any error, so a share made offline, during a provider
+  outage or with a rejected key was lost. Now `ShareImportPolicy` keeps it (and stops, so the rest wait too) for
+  offline, iCloud, transient errors, a rejected key and cancellation. Other errors use one of 3 tries
+  (`ShareAttempts`, in UserDefaults) before the item is dropped.
