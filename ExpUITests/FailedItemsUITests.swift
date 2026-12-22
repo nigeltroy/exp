@@ -33,6 +33,8 @@ final class FailedItemsUITests: XCTestCase {
         attach("Settings – Couldn't read row")
         row.tap()
         XCTAssertTrue(app.buttons["failed.retryAll"].waitForExistence(timeout: 3))
+        let photoRow = app.cells.containing(.button, identifier: "failed.retry").firstMatch
+        XCTAssertEqual(photoRow.frame.height, 72, accuracy: 1.5, "Couldn't read rows are 72 pt, as on the board")
         attach("Couldn't read – photos and shared items")
 
         // Skip both photos, delete both shared items: the empty state.

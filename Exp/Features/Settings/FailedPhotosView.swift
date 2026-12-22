@@ -30,6 +30,8 @@ struct FailedPhotosView: View {
                         ) {
                             retry([row.localIdentifier])
                         }
+                        // The row sets its own 72 pt height; the List adds no vertical inset.
+                        .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
                         .swipeActions(edge: .trailing) {
                             Button("Skip") {
                                 scanner.skipFailed(row.localIdentifier)
@@ -57,6 +59,8 @@ struct FailedPhotosView: View {
                         ) {
                             retryShares([item.id])
                         }
+                        // The row sets its own 72 pt height; the List adds no vertical inset.
+                        .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
                         .swipeActions(edge: .trailing) {
                             Button("Delete", role: .destructive) { deleting = item }
                         }
@@ -231,7 +235,8 @@ private struct FailedPhotoRow: View {
                     .accessibilityIdentifier("failed.retry")
             }
         }
-        .frame(minHeight: 72 - 16)
+        .padding(.vertical, 8)
+        .frame(minHeight: 72)
         .task(id: identifier) {
             if let asset = PhotoLibraryImages.asset(identifier) {
                 let kind = asset.mediaSubtypes.contains(.photoScreenshot) ? "Screenshot" : "Photo"
@@ -289,7 +294,8 @@ private struct FailedShareRow: View {
                     .accessibilityIdentifier("failed.share.retry")
             }
         }
-        .frame(minHeight: 72 - 16)
+        .padding(.vertical, 8)
+        .frame(minHeight: 72)
     }
 }
 
