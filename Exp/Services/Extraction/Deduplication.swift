@@ -13,10 +13,12 @@ nonisolated enum NameMatch {
     /// Dropped before anything is compared.
     private static let fillerWords: Set<String> = ["the", "and", "co", "company", "inc", "ltd", "llc", "official"]
 
-    /// Words that say what kind of place it is rather than which one. Only distinctive words identify a place.
-    static let descriptorWords: Set<String> = [
-        "a", "an", "of", "at", "on", "in", "by", "for", "de", "la", "le",
-        "store", "stores", "shop", "shoppe", "boutique", "studio", "atelier", "gallery", "museum", "art", "arts",
+    /// Small words that carry nothing ("Art Gallery *of* Ontario").
+    static let functionWords: Set<String> = ["a", "an", "of", "at", "on", "in", "by", "for", "de", "la", "le"]
+
+    /// Words that say what kind of place it is rather than which one ("Café", "Furniture", "Gallery").
+    static let kindWords: Set<String> = [
+        "lounge", "store", "stores", "shop", "shoppe", "boutique", "studio", "atelier", "gallery", "museum", "art", "arts",
         "cafe", "coffee", "roasters", "tea", "bakery", "patisserie", "bar", "pub", "restaurant", "kitchen", "bistro",
         "eatery", "diner", "grill", "pizza", "pizzeria", "market", "markets", "furniture", "design", "home",
         "clothing", "apparel", "jewelry", "jewellery", "beauty", "salon", "spa", "hall", "brand", "collective"
@@ -37,9 +39,23 @@ nonisolated enum NameMatch {
 
     static func normalized(_ name: String) -> String { words(name).joined(separator: " ") }
 
+    static var descriptorWords: Set<String> { functionWords.union(kindWords) }
+
     /// The words that identify the place.
     static func distinctiveWords(_ name: String) -> [String] {
         words(name).filter { !descriptorWords.contains($0) }
+    }
+
+    /// The words that say what kind of place it is.
+    static func kinds(_ name: String) -> Set<String> {
+        Set(words(name).filter { kindWords.contains($0) })
+    }
+
+    /// Both names say what kind of place they are, and they share no kind: "Hollow Oak Café" and "Hollow Oak
+    /// Furniture", "Royal Bar" and "Royal Bakery".
+    static func kindsConflict(_ a: String, _ b: String) -> Bool {
+        let x = kinds(a), y = kinds(b)
+        return !x.isEmpty && !y.isEmpty && x.isDisjoint(with: y)
     }
 
     /// The same place by name: the same distinctive words (in any order, allowing a misread letter in long
@@ -49,15 +65,24 @@ nonisolated enum NameMatch {
         if x.isEmpty || y.isEmpty {
             return !words(a).isEmpty && words(a).sorted() == words(b).sorted()
         }
-        return covers(x, y) && covers(y, x)
+        return covers(x, y) && covers(y, x) && !kindsConflict(a, b)
     }
 
-    /// A map result is the place that was read when every distinctive word read is in the result's name.
-    /// The result may add more ("Hollow Oak Furniture – Queen St W").
+    /// A map result is the place that was read when its name carries every word read, descriptors included
+    /// (it may add more: "Hollow Oak Furniture – Queen St W"), or it's the same name (`isSameName`). So
+    /// "Massey Hall" doesn't take "Massey College", and "Hollow Oak Furniture" doesn't take "Hollow Oak Café".
     static func resultMatches(_ resultName: String, readName: String) -> Bool {
-        let read = distinctiveWords(readName)
-        if read.isEmpty { return isSameName(resultName, readName) }
-        return covers(read, distinctiveWords(resultName))
+        let read = words(readName).filter { !functionWords.contains($0) }
+        guard !read.isEmpty else { return false }
+        return covers(read, words(resultName)) || isSameName(resultName, readName)
+    }
+
+    /// Of several map results, the one that is exactly the name read, else the first that matches
+    /// (`resultMatches`). So "Hay" prefers "Hay" to "Hay Street Kitchen".
+    static func bestResult(_ resultNames: [String], readName: String) -> Int? {
+        let read = normalized(readName)
+        if let exact = resultNames.firstIndex(where: { normalized($0) == read }) { return exact }
+        return resultNames.firstIndex { resultMatches($0, readName: readName) }
     }
 
     /// Every word in `needles` has its own match in `haystack`.

@@ -152,7 +152,7 @@ nonisolated enum PlaceResolver {
     /// rejecting matches more than 50 km away. Then, when an address was read: the venue by that address text
     /// (a concert's "Massey Hall"), the place by name anywhere, the venue anywhere, and finally the street
     /// address itself. A bare name like "Joe's Pizza" could be anywhere, so it's never searched worldwide.
-    /// A point of interest only counts if its name carries every distinctive word that was read
+    /// A point of interest only counts if its name carries every word that was read, or is the same name
     /// (`NameMatch.resultMatches`), so a shop MapKit doesn't know isn't pinned to a similar shop nearby.
     /// Only a place found by the experience's own name keeps MapKit's identifier; a venue found by address
     /// doesn't, so two events there stay apart.
@@ -172,11 +172,13 @@ nonisolated enum PlaceResolver {
             }
         }
         guard !address.isEmpty else { return nil }
+        // "Massey Hall, 178 Victoria St, Toronto": the venue is the part before the first comma.
+        let venue = Self.venueName(in: address)
         for anchor in anchors {
-            if let place = await searchPlace(address, named: address, around: anchor, keepsIdentifier: false) { return place }
+            if let place = await searchPlace(address, named: venue, around: anchor, keepsIdentifier: false) { return place }
         }
         if !name.isEmpty, let place = await searchPlace(query, named: name, around: nil, keepsIdentifier: true) { return place }
-        if let place = await searchPlace(address, named: address, around: nil, keepsIdentifier: false) { return place }
+        if let place = await searchPlace(address, named: venue, around: nil, keepsIdentifier: false) { return place }
         // The address alone: right street, though not a known place on the map.
         for anchor in anchors {
             if let place = await searchAddress(address, around: anchor) { return place }
@@ -184,10 +186,16 @@ nonisolated enum PlaceResolver {
         return await searchAddress(address, around: nil)
     }
 
-    /// The first point of interest whose name carries the distinctive words of `name`.
+    /// The venue in an address as read: the part before the first comma.
+    static func venueName(in address: String) -> String {
+        address.split(separator: ",", maxSplits: 1).first.map { $0.trimmingCharacters(in: .whitespaces) } ?? address
+    }
+
+    /// The point of interest that is `name` (`NameMatch.bestResult`).
     private static func searchPlace(_ query: String, named name: String, around location: CLLocation?, keepsIdentifier: Bool) async -> Place? {
         let items = await search(query, types: .pointOfInterest, around: location)
-        guard let item = items.first(where: { NameMatch.resultMatches($0.name ?? "", readName: name) }) else { return nil }
+        guard let index = NameMatch.bestResult(items.map { $0.name ?? "" }, readName: name) else { return nil }
+        let item = items[index]
         return Place(coordinate: item.location.coordinate,
                      address: item.address?.shortAddress ?? item.address?.fullAddress,
                      identifier: keepsIdentifier ? item.identifier?.rawValue : nil)

@@ -14,7 +14,9 @@ struct NameMatchTests {
         ("The Corduroy Lounge", "Corduroy Lounge"),
         ("Corduroy Lounge", "Corduroy Loungue"),
         ("Joe's Pizza", "Joes Pizza"),
-        ("The Shop", "The Shop")
+        ("The Shop", "The Shop"),
+        ("Corduroy", "Corduroy Lounge"),
+        ("Corduroy Lounge", "Corduroy Lounge & Bar")
     ])
     func sameNames(_ pair: (String, String)) {
         #expect(NameMatch.isSameName(pair.0, pair.1), "\(pair.0) vs \(pair.1)")
@@ -31,20 +33,48 @@ struct NameMatchTests {
         ("Art Gallery of Ontario", "Art Gallery of Hamilton"),
         ("Summer Night Market", "Summer Light Market"),
         ("Thai Express", "Sushi Express"),
-        ("The Shop", "The Other Shop")
+        ("The Shop", "The Other Shop"),
+        ("Hollow Oak Cafe", "Hollow Oak Furniture"),
+        ("Royal Bar", "Royal Bakery"),
+        ("Ontario Cafe", "Art Gallery of Ontario")
     ])
     func differentNames(_ pair: (String, String)) {
         #expect(!NameMatch.isSameName(pair.0, pair.1), "\(pair.0) vs \(pair.1)")
     }
 
-    @Test func mapResultsMustCarryEveryDistinctiveWordThatWasRead() {
-        // A nearby shop MapKit offers for one it doesn't know.
-        #expect(!NameMatch.resultMatches("Oak & Iron Furniture", readName: "Hollow Oak Furniture"))
-        #expect(!NameMatch.resultMatches("Pizza Nova", readName: "Pizza"))
-        #expect(!NameMatch.resultMatches("Art Gallery of Hamilton", readName: "Art Gallery of Ontario"))
-        // The real place, often with more in its name.
-        #expect(NameMatch.resultMatches("Hollow Oak Furniture – Queen St W", readName: "Hollow Oak Furniture Co"))
-        #expect(NameMatch.resultMatches("Massey Hall", readName: "Massey Hall"))
+    @Test(arguments: [
+        ("Oak & Iron Furniture", "Hollow Oak Furniture"),
+        ("Pizza Nova", "Pizza"),
+        ("Art Gallery of Hamilton", "Art Gallery of Ontario"),
+        ("Massey College", "Massey Hall"),
+        ("Royal Ontario Museum", "Art Gallery of Ontario"),
+        ("Ontario Science Centre", "Art Gallery of Ontario"),
+        ("Hollow Oak Cafe", "Hollow Oak Furniture")
+    ])
+    func mapResultsForAnotherPlaceAreRejected(_ pair: (result: String, read: String)) {
+        #expect(!NameMatch.resultMatches(pair.result, readName: pair.read), "\(pair.result) for \(pair.read)")
+    }
+
+    @Test(arguments: [
+        ("Hollow Oak Furniture – Queen St W", "Hollow Oak Furniture Co"),
+        ("Massey Hall", "Massey Hall"),
+        ("HAY", "Hay"),
+        ("Corduroy Lounge", "Corduroy")
+    ])
+    func mapResultsForThePlaceAreAccepted(_ pair: (result: String, read: String)) {
+        #expect(NameMatch.resultMatches(pair.result, readName: pair.read), "\(pair.result) for \(pair.read)")
+    }
+
+    @Test func anExactNameIsPreferredOverALongerOne() {
+        #expect(NameMatch.bestResult(["Hay Street Kitchen", "HAY"], readName: "Hay") == 1)
+        #expect(NameMatch.bestResult(["Massey College", "Massey Hall"], readName: "Massey Hall") == 1)
+        #expect(NameMatch.bestResult(["Massey College"], readName: "Massey Hall") == nil)
+    }
+
+    @Test(arguments: ["Massey Hall", "Massey Hall, Toronto", "Massey Hall, 178 Victoria St, Toronto"])
+    func theVenueIsThePartBeforeTheFirstComma(_ address: String) {
+        #expect(PlaceResolver.venueName(in: address) == "Massey Hall")
+        #expect(NameMatch.resultMatches("Massey Hall", readName: PlaceResolver.venueName(in: address)))
     }
 }
 
@@ -63,6 +93,11 @@ struct DuplicateRulesTests {
 
     @Test func sameMapKitPlaceIsADuplicateWhateverTheName() {
         #expect(DuplicateRules.isDuplicate(key("Corduroy", place: "I1"), of: key("Corduroy Lounge & Bar", place: "I1")))
+    }
+
+    @Test func differentKindsCloseTogetherAreKept() {
+        #expect(!DuplicateRules.isDuplicate(key("Hollow Oak Cafe", .cafe, at: queenStreet),
+                                            of: key("Hollow Oak Furniture", .furniture, at: fiftyMetresOn)))
     }
 
     @Test func differentMapKitPlacesAreKeptEvenWhenCloseAndAlike() {
