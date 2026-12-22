@@ -1,5 +1,4 @@
 #if DEBUG
-import Combine
 import SwiftData
 import SwiftUI
 import UIKit
@@ -10,11 +9,10 @@ import UIKit
 struct PhotoTagPanel: View {
     let photoKey: String
 
-    nonisolated fileprivate enum Field: Hashable { case missedName, newTag, notes }
+    private enum Field: Hashable { case missedName, newTag, notes }
 
     @Environment(AppModel.self) private var model
     @Environment(Preferences.self) private var preferences
-    @Environment(\.tagFieldToShow) private var fieldToShow
     @State private var trace: PhotoTraceRecord?
     @State private var experiences: [Experience] = []
     /// The photo couldn't be loaded to run the filter on it again.
@@ -66,10 +64,10 @@ struct PhotoTagPanel: View {
                                 .foregroundStyle(Color.slate)
                         }
                     } else if couldNotCheck {
-                        Text(TagRules.title(stage: .nothingFound, found: 0))
+                        Text(TagRules.uncheckedTitle)
                             .font(.rowTitle)
                             .foregroundStyle(Color.ink)
-                        Text("The photo couldn’t be loaded to check whether the filter skipped it.")
+                        Text(TagRules.uncheckedReason)
                             .font(.caption)
                             .foregroundStyle(Color.slate)
                     } else {
@@ -213,16 +211,10 @@ struct PhotoTagPanel: View {
                                  selected: missedCategory, isChanged: missedCategory != nil) { missedCategory = $0 }
                 }
                 .modifier(FindRowFrame())
-                .id(Field.missedName)
-                .onAppear {
-                    focus = .missedName
-                    fieldToShow.wrappedValue = .missedName
-                }
+                .background(RowAboveKeyboard(isTyping: focus == .missedName))
+                .onAppear { focus = .missedName }
                 .onChange(of: focus) { old, _ in if old == .missedName { saveMissed() } }
-                .onDisappear {
-                    saveMissed()
-                    if fieldToShow.wrappedValue == .missedName { fieldToShow.wrappedValue = nil }
-                }
+                .onDisappear(perform: saveMissed)
             }
             Button("Add one exp. missed") {
                 saveMissed()
@@ -271,7 +263,7 @@ struct PhotoTagPanel: View {
                 }
                 if isAddingTag { suggestions }
             }
-            .id(Field.newTag)
+            .background(RowAboveKeyboard(isTyping: focus == .newTag))
             .listRowInsets(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12))
         } header: {
             SectionHeader("Tags")
@@ -306,11 +298,7 @@ struct PhotoTagPanel: View {
             .textInputAutocapitalization(.never)
             .submitLabel(.done)
             .focused($focus, equals: .newTag)
-            .onAppear {
-                focus = .newTag
-                fieldToShow.wrappedValue = .newTag
-            }
-            .onDisappear { if fieldToShow.wrappedValue == .newTag { fieldToShow.wrappedValue = nil } }
+            .onAppear { focus = .newTag }
             .onChange(of: focus) { old, new in
                 guard old == .newTag, new != .newTag else { return }
                 saveTag()
@@ -385,29 +373,76 @@ struct PhotoTagPanel: View {
 
 // MARK: - Keyboard
 
-extension EnvironmentValues {
-    /// The panel's row being typed in, for the list around it to keep above the keyboard.
-    @Entry fileprivate var tagFieldToShow: Binding<PhotoTagPanel.Field?> = .constant(nil)
+/// Behind a row's content: while its field is being typed in, keeps the whole list row 16 pt above the keyboard, as it
+/// grows too (tag suggestions). A row too tall to fit keeps its top, where the field is, in view. iOS by itself only
+/// scrolls the text cursor clear of the keyboard, which cuts off the rest of the row.
+private struct RowAboveKeyboard: UIViewRepresentable {
+    let isTyping: Bool
+
+    func makeUIView(context: Context) -> RowTracker { RowTracker() }
+    func updateUIView(_ view: RowTracker, context: Context) { view.isTyping = isTyping }
 }
 
-/// On the list around a `PhotoTagPanel`. iOS only scrolls the text cursor clear of the keyboard, which cuts off the rest
-/// of the row: this brings all of it, with the tag suggestions, above the keyboard.
-struct TagFieldScroller: ViewModifier {
-    @State private var field: PhotoTagPanel.Field?
+private final class RowTracker: UIView {
+    private static let gap: CGFloat = 16
+    /// In screen coordinates; nil when the keyboard is down.
+    private var keyboard: CGRect?
 
-    func body(content: Content) -> some View {
-        ScrollViewReader { proxy in
-            content
-                .environment(\.tagFieldToShow, $field)
-                // The keyboard is already up when moving from one field to the other.
-                .onChange(of: field) { show(proxy) }
-                .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in show(proxy) }
-        }
+    var isTyping = false {
+        didSet { if isTyping, !oldValue { scrollSoon() } }
     }
 
-    private func show(_ proxy: ScrollViewProxy) {
-        guard let field else { return }
-        withAnimation { proxy.scrollTo(field, anchor: .bottom) }
+    init() {
+        super.init(frame: .zero)
+        isUserInteractionEnabled = false
+        let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(keyboardShown), name: UIResponder.keyboardDidShowNotification, object: nil)
+        center.addObserver(self, selector: #selector(keyboardHidden), name: UIResponder.keyboardWillHideNotification, object: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) isn't used") }
+
+    @objc private func keyboardShown(_ notification: Notification) {
+        keyboard = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect
+        scrollSoon()
+    }
+
+    @objc private func keyboardHidden() { keyboard = nil }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        scrollSoon()  // The row changed size.
+    }
+
+    /// Once the list has laid out the change that caused this.
+    private func scrollSoon() {
+        guard isTyping, keyboard != nil else { return }
+        DispatchQueue.main.async { [weak self] in self?.scroll() }
+    }
+
+    private func scroll() {
+        guard isTyping, let keyboard, let window,
+              let cell = firstSuperview(of: UICollectionViewCell.self),
+              let list = firstSuperview(of: UIScrollView.self), !list.isTracking else { return }
+        let row = cell.convert(cell.bounds, to: window)
+        let bottom = window.convert(keyboard, from: window.screen.coordinateSpace).minY - Self.gap
+        let top = list.convert(list.bounds, to: window).minY + list.safeAreaInsets.top + Self.gap
+        // Down until the bottom clears the keyboard, but never so far that the top goes under the navigation bar.
+        let distance = min(max(row.maxY - bottom, 0), row.minY - top)
+        guard abs(distance) > 1 else { return }
+        let end = list.contentSize.height + list.adjustedContentInset.bottom - list.bounds.height
+        let offset = min(list.contentOffset.y + distance, max(end, list.contentOffset.y))
+        list.setContentOffset(CGPoint(x: list.contentOffset.x, y: offset), animated: true)
+    }
+
+    private func firstSuperview<View: UIView>(of type: View.Type) -> View? {
+        var view = superview
+        while let current = view {
+            if let match = current as? View { return match }
+            view = current.superview
+        }
+        return nil
     }
 }
 

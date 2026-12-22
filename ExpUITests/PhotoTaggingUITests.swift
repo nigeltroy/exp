@@ -65,6 +65,8 @@ final class PhotoTaggingUITests: XCTestCase {
         let name = app.textFields["tagging.missedName"]
         XCTAssertTrue(name.waitForExistence(timeout: 3))
         name.typeText("Marrow Kitchen")
+        sleep(1)  // The list scrolls the row clear of the keyboard.
+        XCTAssertLessThanOrEqual(name.frame.maxY, app.keyboards.firstMatch.frame.minY, "The keyboard covers the row")
         attach(app, "One photo – add one exp. missed")
         name.typeText("\n")
         XCTAssertTrue(app.staticTexts["Added by you"].waitForExistence(timeout: 3))
@@ -75,7 +77,9 @@ final class PhotoTaggingUITests: XCTestCase {
         let field = app.textFields["tagging.newTag"]
         XCTAssertTrue(field.waitForExistence(timeout: 3))
         sleep(1)  // The list scrolls the field clear of the keyboard.
-        XCTAssertLessThanOrEqual(field.frame.maxY, app.keyboards.firstMatch.frame.minY, "The keyboard covers the field")
+        let suggestion = app.buttons["Add awning"]
+        XCTAssertTrue(suggestion.exists)
+        XCTAssertLessThanOrEqual(suggestion.frame.maxY, app.keyboards.firstMatch.frame.minY, "The keyboard covers the suggestions")
         attach(app, "One photo – add a tag")
         field.typeText("Hand-painted\n")
         XCTAssertTrue(app.buttons["Remove hand-painted"].waitForExistence(timeout: 3))

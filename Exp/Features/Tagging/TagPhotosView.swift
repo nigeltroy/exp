@@ -337,14 +337,14 @@ private struct TagPhotoCell: View {
     /// "Photo, March 12, skipped, filter out"
     private var accessibilityLabel: String {
         var parts = [(info ?? entry?.info)?.kind.title ?? "Photo"]
-        if let date = (info ?? entry?.info)?.takenAt { parts.append(date.formatted(.dateTime.month(.wide).day())) }
+        if let date = (info ?? entry?.info)?.takenAt { parts.append(PhotoInfo.day(date, month: .wide)) }
         switch stage {
         case .found: parts.append("found")
         case .nothingFound: parts.append("nothing found")
         case .skipped: parts.append("skipped")
         case .failed: parts.append("couldn’t read")
         case .notRead: parts.append("not read yet")
-        case nil: break
+        case nil: break  // Still being checked, or it couldn’t be.
         }
         if let entry { parts.append(entry.record.verdict == .filterOut ? "filter out" : "tagged") }
         return parts.joined(separator: ", ")

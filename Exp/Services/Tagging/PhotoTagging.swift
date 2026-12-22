@@ -13,9 +13,16 @@ nonisolated struct PhotoInfo: Equatable, Sendable {
     var kind: PhotoKind
     var takenAt: Date?
 
-    /// "Photo, Mar 14"
-    var title: String {
-        kind.title + (takenAt.map { ", " + $0.formatted(.dateTime.month(.abbreviated).day()) } ?? "")
+    /// "Photo, Mar 14", or "Photo, Mar 14, 2018" from another year.
+    var title: String { title() }
+
+    func title(now: Date = .now, calendar: Calendar = .current) -> String {
+        kind.title + (takenAt.map { ", " + Self.day($0, month: .abbreviated, now: now, calendar: calendar) } ?? "")
+    }
+
+    static func day(_ date: Date, month: Date.FormatStyle.Symbol.Month, now: Date = .now, calendar: Calendar = .current) -> String {
+        let style = Date.FormatStyle.dateTime.month(month).day()
+        return date.formatted(calendar.isDate(date, equalTo: now, toGranularity: .year) ? style : style.year())
     }
 }
 

@@ -73,6 +73,19 @@ struct TagRulesTests {
         #expect(TagRules.title(stage: .found, found: 3) == "Read, and 3 found")
     }
 
+    @Test func titlesSayTheYearOnlyWhenItIsAnother() throws {
+        let calendar = Calendar.current
+        let now = try #require(calendar.date(from: DateComponents(year: 2026, month: 12, day: 22)))
+        func title(_ kind: PhotoKind, year: Int) throws -> String {
+            let date = try #require(calendar.date(from: DateComponents(year: year, month: 3, day: 31, hour: 12)))
+            return PhotoInfo(key: "a", kind: kind, takenAt: date).title(now: now, calendar: calendar)
+        }
+        #expect(try !title(.photo, year: 2026).contains("2026"))
+        #expect(try title(.photo, year: 2026).hasPrefix("Photo, "))
+        #expect(try title(.photo, year: 2018).contains("2018"))
+        #expect(PhotoInfo(key: "a", kind: .shared, takenAt: nil).title == "Shared photo")
+    }
+
     @Test func suggestionsAreWeakLabelsThenRecentTags() {
         var record = PhotoTagRecord()
         record.addTag("awning", expTags: [])

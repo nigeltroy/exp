@@ -45,7 +45,7 @@ nonisolated struct TagExportFile: Encodable {
     }
 
     struct Exp: Encodable {
-        var stage: PhotoStage
+        var stage: Nullable<PhotoStage>
         var filter: Nullable<Filter>
         var words: [String]
         var labels: [Label]
@@ -112,7 +112,8 @@ nonisolated struct TagExportFile: Encodable {
 /// One photo to export, as values. The key is only used to load the picture; it never goes in the file.
 nonisolated struct TagExportSource: Sendable {
     var info: PhotoInfo
-    var stage: PhotoStage
+    /// Nil when the photo couldn't be loaded to check whether the filter skipped it.
+    var stage: PhotoStage?
     var trace: PhotoTraceRecord?
     /// What exp. found, as it first said it.
     var found: [ExtractedExperience]
@@ -136,7 +137,7 @@ nonisolated struct TagExportSource: Sendable {
             kind: info.kind,
             location: Nullable(location),
             exp: .init(
-                stage: stage,
+                stage: Nullable(stage),
                 filter: Nullable(trace.map { TagExportFile.Filter(passed: TagRules.passedFilter($0), reason: TagRules.filterReason($0)) }),
                 words: trace?.words ?? [],
                 labels: (trace?.labels ?? []).map { .init(name: $0.name, confidence: (Double($0.confidence) * 1_000).rounded() / 1_000) },
@@ -169,7 +170,7 @@ nonisolated enum TagExportText {
 
         - `photos.json`: one entry per photo, described below.
         - `images/`: the photos, at most 1280 px, encoded as exp. sends them to the AI. No metadata. Shared pictures and \
-        photos deleted since are small saved copies, and `image` is null when there's no picture at all.
+        photos deleted since are 360 px copies, the only ones exp. keeps, and `image` is null when there's no picture at all.
 
         ## photos.json
 
@@ -178,7 +179,8 @@ nonisolated enum TagExportText {
         - `photos[].location`: where it was taken, only if the person chose to include it.
         - `photos[].exp`: what exp. did.
           - `stage`: found (an experience), nothingFound (the AI read it and found none), skipped (the filter stopped it; the \
-        AI never saw it), failed, or notRead.
+        AI never saw it), failed, or notRead. Null when exp. found nothing but couldn't load the photo again to tell nothingFound \
+        from skipped.
           - `filter`: whether it passed and why. A photo passes with 3 words or more, or a label that looks like a shop, sign \
         or menu among its first 8 labels above 0.35.
           - `words`: the text Vision read. `labels`: every Vision scene label at 0.1 or above.
@@ -226,7 +228,7 @@ extension PhotoTagging {
             let isRead = !reports.isEmpty || !experiences.isEmpty
             return TagExportSource(
                 info: info,
-                stage: self.stage(of: key).map { $0 == .notRead && isRead ? .found : $0 } ?? .nothingFound,
+                stage: self.stage(of: key).map { $0 == .notRead && isRead ? .found : $0 },
                 trace: trace,
                 found: found.isEmpty ? experiences.map { ExtractedExperience($0, said: record.correction(for: $0.id)?.was) } : found,
                 record: record,

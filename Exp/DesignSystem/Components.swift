@@ -250,8 +250,10 @@ extension View {
     /// of an iPhone 18 Pro) and the default large-title position (119 pt), which Nigel found too high
     /// and too low respectively. Apply outside the tab's NavigationStack. Checked by
     /// `TabTitleUITests` in ExpUITests.
+    ///
+    /// Safe area, not padding: every screen in the stack still runs up behind the status bar.
     func tabTitleDrop(background: Color) -> some View {
-        padding(.top, TabTitle.drop)
+        safeAreaPadding(.top, TabTitle.drop)
             .background(background.ignoresSafeArea())
     }
 }

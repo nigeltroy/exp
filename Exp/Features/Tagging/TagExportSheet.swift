@@ -169,7 +169,7 @@ struct TagExportSheet: View {
     private var buttons: some View {
         VStack(spacing: 0) {
             switch exporter.state {
-            case .ready, .failed:
+            case .ready:
                 Button(action: share) { Label("Share", systemImage: "square.and.arrow.up") }
                     .buttonStyle(.primary)
                     .disabled(sources.isEmpty)
@@ -188,6 +188,8 @@ struct TagExportSheet: View {
                     }
                     .clipShape(.capsule)
                     .accessibilityAddTraits(.updatesFrequently)
+            case .failed:
+                Button("Try again", action: share).buttonStyle(.primary)
             case .missingPhotos:
                 Button("Try again") { exporter.retryMissing() }.buttonStyle(.primary)
                 Button("Share without them") { exporter.shareWithoutMissing() }.buttonStyle(.secondary)

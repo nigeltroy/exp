@@ -56,6 +56,11 @@ nonisolated enum TagRules {
         }
     }
 
+    /// Read with nothing found before tagging was on, and the photo can't be loaded now: whether the filter skipped it
+    /// isn't known.
+    static let uncheckedTitle = "Couldn’t check it"
+    static let uncheckedReason = "The photo couldn’t be loaded to check whether the filter skipped it."
+
     /// `failure` is the reason shown in Settings › Couldn’t read.
     static func reason(stage: PhotoStage, trace: PhotoTraceRecord?, failure: String?) -> String {
         switch stage {

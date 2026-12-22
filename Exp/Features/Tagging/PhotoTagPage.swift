@@ -47,7 +47,6 @@ struct PhotoTagPage: View {
         .contentMargins(.bottom, 100, for: .scrollContent)
         .scrollDismissesKeyboard(.interactively)
         .scrollContentBackground(.hidden)
-        .modifier(TagFieldScroller())
         .background(Color.groupedBackground)
         .overlay(alignment: .bottom) {
             if !isKeyboardUp { pager }
@@ -58,6 +57,15 @@ struct PhotoTagPage: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
         .toolbar {
+            // The same title as the bar's own, which can't shrink: a year makes it long beside Clear.
+            ToolbarItem(placement: .principal) {
+                Text(info.title)
+                    .font(.body(17, weight: .semibold, relativeTo: .headline))
+                    .foregroundStyle(Color.ink)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                    .accessibilityAddTraits(.isHeader)
+            }
             if tagging.entries[key] != nil {
                 ToolbarItem(placement: .primaryAction) {
                     Button("Clear") { confirmClear = true }

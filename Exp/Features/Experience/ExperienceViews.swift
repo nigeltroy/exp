@@ -259,9 +259,6 @@ struct ExperienceDetailView: View {
         .scrollContentBackground(.hidden)
         .background(Color.groupedBackground)
         .tint(.cobalt)
-        #if DEBUG
-        .modifier(TagFieldScroller())
-        #endif
         .navigationDestination(item: $openFromViewer) { other in
             ExperienceDetailView(experience: other)
         }
