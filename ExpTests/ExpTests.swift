@@ -15,7 +15,8 @@ struct ExtractionParsingTests {
         """
         let results = try ProviderHTTP.decode(json)
         #expect(results.count == 2)
-        #expect(results.allSatisfy(\.isUsable))
+        let allUsable = results.allSatisfy { $0.isUsable }
+        #expect(allUsable)
         #expect(results[0].name == "Hay")
         #expect(results[0].resolvedCategory == .furniture)
         #expect(results[0].parsedEventDate == nil)
