@@ -3,7 +3,7 @@
     "MapTab", "TodoTab", "SearchTab", "SettingsTab",
     "ExperienceDetailView", "PhotoViewer",
     "HomeLocationView", "PhotoAccessSheet", "GoogleAccountsSheet",
-    "ProviderPickerView", "APIKeysView", "FAQView", "ReportSheet", "ToastOverlay",
+    "ProviderPickerView", "APIKeysView", "FAQView", "ReportSheet", "ToastOverlay", "LookbackView", "LookbackCard",
     "OnboardingFlow", "WelcomeStep", "HowItWorksStep", "PrivacyStep",
     "SourcesStep", "RemindersStep", "NearbyStep", "DoneStep"
   ],
@@ -20,6 +20,8 @@
     "ExperienceUITests/testScreensForReportAndSeveralExperiencesPerPhoto": ["TodoTab", "ExperienceDetailView", "ReportSheet"],
     "ExperienceUITests/testOpeningAnotherExperienceFromThePhotoViewer": ["TodoTab", "ExperienceDetailView", "PhotoViewer"],
 
+    "LookbackUITests/testHowFarBackListAndConfirmation": ["SettingsTab", "LookbackView", "SourcesStep", "LookbackCard"],
+
     "SettingsUITests/testResetConfirmationIsAnchoredToResetButton": ["SettingsTab"],
     "SettingsUITests/testDigestSubRowsAreCompact": ["SettingsTab"],
     "SettingsUITests/testPhotosAsksForAccessLevelEveryTime": ["SettingsTab", "PhotoAccessSheet"],
@@ -30,6 +32,6 @@
     "LimitedPhotoAccessUITests/testYoureSetHasNoSelectedPhotosCard": ["OnboardingFlow", "DoneStep"],
 
     "OnboardingLayoutUITests/testBottomButtonIsOnScreenOnEveryStep": ["OnboardingFlow", "WelcomeStep", "HowItWorksStep", "PrivacyStep", "DoneStep"],
-    "OnboardingSourcesUITests/testPhotosCardAsksForLevelAndShowsCameraLocationTip": ["OnboardingFlow", "WelcomeStep", "HowItWorksStep", "PrivacyStep", "SourcesStep", "PhotoAccessSheet"]
+    "OnboardingSourcesUITests/testPhotosCardAsksForLevelAndShowsCameraLocationTip": ["OnboardingFlow", "WelcomeStep", "HowItWorksStep", "PrivacyStep", "SourcesStep", "PhotoAccessSheet", "LookbackCard"]
   }
 }

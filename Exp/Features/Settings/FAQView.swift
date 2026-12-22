@@ -12,7 +12,7 @@ struct FAQView: View {
         ("Is my data private?",
          "By default, Apple’s built-in AI reads your photos locally, and your experiences are stored locally. There’s no account and no sign-in. If you add your own Claude, Gemini or OpenAI key, photos are sent to that provider to be read."),
         ("Which photos does exp. scan?",
-         "With full access, exp. scans photos and screenshots from the past year, newest first. Videos are never scanned. With selected photos, it only scans the ones you picked. With no access, nothing is scanned."),
+         "With full access, exp. reads photos and screenshots newest first, as far back as you chose in onboarding or Settings › How far back. Videos are never scanned. With selected photos, it only scans the ones you picked. With no access, nothing is scanned."),
         ("How do I change or remove photo access?",
          "Turn Photos off and on in Settings to choose Off, Selected photos or Full access. iOS decides the final access level, so when a change needs it, exp. opens iOS Settings for you. Turning Photos off only stops exp. reading them; to remove access completely, set Photos to None in iOS Settings."),
         ("Why is a place in the wrong city?",

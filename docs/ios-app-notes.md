@@ -172,3 +172,13 @@ Design: canvas version 1797921980-a362, handoff `exp-design/handoffs/scanning-A-
 - UI tests can open a Map sheet with `-uitest.openOnMap <name>`.
 - Toasts last 4 s; UI tests lengthen them with `-uitest.toastSeconds 15` so Undo can't expire on a slow simulator.
 - Each report also keeps the experience's name and shared picture ID, so a rescan can skip a removed find.
+
+
+### How far back: review fixes
+
+- Going further back while a scan runs queues another pass (`startOrQueuePass`, `ScanStartPolicy`), so the older
+  photos are read right after; the running pass had fetched with the old date.
+- With Selected photos the range doesn't apply: every picked photo is read. Settings shows How far back only with full
+  access (as onboarding does).
+- `photoCount(since:)` and `oldestPhotoDate()` return nil unless exp. can read the library, so no screen can bring up
+  the iOS prompt. Rows stay disabled until their counts are in.
