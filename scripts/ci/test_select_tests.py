@@ -128,6 +128,30 @@ class SelectTests(unittest.TestCase):
         unused = base[path].replace("Unused { let n = 1", "Unused { let n = 2")
         self.assertEqual(pick(path, base=base, head=dict(base, **{path: unused})).mode, "build")
 
+    def test_private_members_added_to_outside_types_count_in_their_file(self):
+        path = "Exp/Features/Row.swift"
+        for helper in ("private extension View { func pad() -> some View { padding(1) } }",
+                       "extension View { private func pad() -> some View { padding(1) } }",
+                       "private extension View { init(pad: Int) { self.init(1) } }"):
+            text = "struct Row: View { var body: some View { Text(x).pad(); View(pad: 2) } }\n" + helper
+            base = dict(FILES, **{path: text})
+            head = dict(FILES, **{path: text.replace("(1)", "(2)")})
+            self.assertPicks(pick(path, base=base, head=head), A, LAUNCH)
+
+    def test_values_that_carry_on_to_the_next_line(self):
+        path = "Exp/DesignSystem/Theme.swift"
+        for value in ("=\n  Color.blue", "= Color.red\n  .opacity(blue)", "= {\n Color.red }()\n  .opacity(blue)",
+                      "= Color.red ??\n  Color.blue", "= make { 1 } other: { blue }", ": Color\n  { Color.blue }"):
+            text = "extension Color {\n static let ink = Color.gray\n static let cobalt " + value + "\n static let z = 1\n}"
+            base, head = dict(FILES, **{path: text}), dict(FILES, **{path: text.replace("blue", "pink")})
+            self.assertPicks(pick(path, base=base, head=head), B)
+
+    def test_a_piece_with_no_name_counts_as_the_whole_file(self):
+        path = "Exp/DesignSystem/Theme.swift"
+        text = "extension Color {\n static let cobalt = Color.blue\n #if FLAG\n #endif\n}"
+        head = dict(FILES, **{path: text.replace("FLAG", "OTHER")})
+        self.assertPicks(pick(path, base=dict(FILES, **{path: text}), head=head), B)
+
     def test_text_counts_and_comments_do_not(self):
         path = "Exp/Features/PageB.swift"
         self.assertPicks(pick(path, head=edit(path, "Row ", "Rows ")), B)

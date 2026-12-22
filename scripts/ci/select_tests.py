@@ -120,35 +120,48 @@ def strip_swift(text):
     return "".join(code), "".join(raw)
 
 
+def continues(code, start, i):
+    """Whether the declaration that began at start goes on after i, the end of a line or of a { } body."""
+    rest = code[i:]
+    ahead = rest.lstrip()
+    if re.match(r"[.?=+*/%&|<>^~:,-]|(?:else|as|is)\b", ahead):
+        return True
+    if code[i - 1] == "}":  # on the same line: { ... }() or { ... } label: { ... }
+        return bool(re.match(r"[ \t]*(?:[(\[{]|\w+[ \t]*:)", rest))
+    return ahead.startswith("{") or bool(re.search(r"(?:[=+*/%&|^~:,-]|\?\?|->|\s[<>]=?|\b(?:in|as|is|await|try|return))\s*$", code[start:i]))
+
+
 def spans(code):
     """Splits code into declarations: (start, brace, end) offsets. brace is None when there is no body."""
     result, depth, parens, start, brace = [], 0, 0, 0, None
     for i, ch in enumerate(code):
         if ch == "{":
-            if depth == 0 and parens == 0:
+            if depth == 0 and parens == 0 and brace is None:
                 brace = i
             depth += 1
         elif ch == "}":
             depth -= 1
-            if depth == 0 and brace is not None:
+            if depth == 0 and parens == 0 and brace is not None and not continues(code, start, i + 1):
                 result.append((start, brace, i + 1))
                 start, brace = i + 1, None
         elif depth == 0 and ch in "([":
             parens += 1
         elif depth == 0 and ch in ")]":
             parens -= 1
-        elif depth == 0 and parens == 0 and ch == "\n" and re.search(r"\b(?:let|var|typealias|case)\s", code[start:i]):
-            # A property with no braces ends at the line end.
-            result.append((start, None, i))
-            start = i + 1
+        elif depth == 0 and parens == 0 and ch == "\n" and not continues(code, start, i) \
+                and re.search(r"\b(?:let|var|typealias|case)\s", code[start:i]):
+            # A property ends at the line end, unless the next line carries on.
+            result.append((start, brace, i))
+            start, brace = i + 1, None
     if code[start:].strip():
-        result.append((start, None, len(code)))
+        result.append((start, brace, len(code)))
     return result
 
 
 def blocks(code):
     """The same, as (header, body) texts."""
-    return [(code[a:b], code[b + 1:c - 1]) if b is not None else (code[a:c], "") for a, b, c in spans(code)]
+    return [(code[a:b], code[b + 1:c - (code[c - 1] == "}")]) if b is not None else (code[a:c], "")
+            for a, b, c in spans(code)]
 
 
 def names(text):
@@ -164,7 +177,7 @@ class Swift:
         self.fingerprint = " ".join(raw.split())
         self.names = names(code)
         self.strings = set(re.findall(r'"([^"\\\n]+)"', raw)) | self.names
-        self.private = set()     # top-level names only the same file can use
+        self.private = set()     # names only the same file can use
         self.types = set()       # types other files can name
         self.exports = set()     # top-level names other files can use
         self.added = defaultdict(set)    # type -> members this file adds to it in extensions
@@ -209,6 +222,10 @@ class Swift:
         for member_header, member_body in blocks(body):
             self._read_member(base, member_header, member_body)
             if hidden or PRIVATE.search(member_header):
+                self.private.update(MEMBER_DECL.findall(member_header))
+                init = re.search(r"\binit\??\s*(?:<[^>]*>)?\s*\(\s*(\w+)", member_header)
+                if init:
+                    self.private.add(base if init.group(1) == "_" else init.group(1))
                 continue
             self.added[base].update(MEMBER_DECL.findall(member_header))
             init = re.search(r"\binit\??\s*(?:<[^>]*>)?\s*\(\s*(\w+)", member_header)
@@ -406,7 +423,7 @@ def changed_declarations(path, base, head):
     for keys, side in zip(changed, (old, new)):
         for key in list(keys):
             piece = side[key]
-            named = piece.exports or piece.private or piece.added
+            named = piece.exports or piece.private or piece.labels or piece.conforms or any(piece.added.values())
             if not named and "#Preview" not in piece.code:
                 return set(old), set(new)  # can't tell what this belongs to: count the whole file
     return tuple(changed)
