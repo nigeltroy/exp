@@ -275,8 +275,12 @@ extension PhotoTagging {
     }
 
     private static func traces(for keys: [String], _ context: ModelContext) -> [String: PhotoTraceRecord] {
-        let rows = (try? context.fetch(FetchDescriptor<PhotoTrace>(predicate: #Predicate { keys.contains($0.photoKey) }))) ?? []
-        return Dictionary(rows.compactMap { row in row.record.map { (row.photoKey, $0) } }, uniquingKeysWith: { first, _ in first })
+        // In groups: one fetch can't take any number of keys.
+        stride(from: 0, to: keys.count, by: 200).reduce(into: [:]) { traces, start in
+            let group = Array(keys[start..<min(start + 200, keys.count)])
+            let rows = (try? context.fetch(FetchDescriptor<PhotoTrace>(predicate: #Predicate { group.contains($0.photoKey) }))) ?? []
+            for row in rows { traces[row.photoKey] = row.record }
+        }
     }
 }
 
