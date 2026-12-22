@@ -94,7 +94,8 @@ final class ExperienceUITests: XCTestCase {
     /// Two finds from one shared picture: each lists the other, and the viewer's panel opens it.
     func testOpeningAnotherExperienceFromThePhotoViewer() throws {
         app.staticTexts["Hollow Oak"].tap()
-        XCTAssertTrue(app.staticTexts["Bread & Butter"].waitForExistence(timeout: 3), "Also in this photo should list the other find")
+        let companion = app.buttons.matching(identifier: "detail.alsoInPhoto.row").matching(NSPredicate(format: "label CONTAINS 'Bread'")).firstMatch
+        XCTAssertTrue(companion.waitForExistence(timeout: 3), "Also in this photo should list the other find")
         let photo = app.buttons["detail.photo"].firstMatch
         XCTAssertTrue(photo.waitForExistence(timeout: 3))
         photo.tap()
@@ -102,7 +103,7 @@ final class ExperienceUITests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 3), "The panel should list both finds")
         snapshot("Photo – experiences in this photo")
         row.tap()
-        XCTAssertFalse(app.buttons["photoViewer.close"].waitForExistence(timeout: 1) && app.buttons["photoViewer.close"].isHittable)
+        XCTAssertTrue(app.buttons["photoViewer.close"].waitForNonExistence(timeout: 4), "The viewer should close")
         XCTAssertTrue(app.navigationBars["Bread & Butter"].waitForExistence(timeout: 4), "Picking it in the panel should open its detail")
     }
 

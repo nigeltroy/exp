@@ -137,6 +137,7 @@ struct SourcePhotoImage: View {
     var placeholderStyle: MissingPhotoPlaceholder.Style = .large
     @State private var loaded: UIImage?
     @State private var isMissing = false
+    @State private var isUnavailable = false
 
     var body: some View {
         Group {
@@ -146,6 +147,15 @@ struct SourcePhotoImage: View {
                     .scaledToFill()
             } else if isMissing {
                 MissingPhotoPlaceholder(style: placeholderStyle)
+            } else if isUnavailable {
+                // Still in the library but not loadable now (offline iCloud, limited access).
+                Color.missingPhotoBackground
+                    .overlay {
+                        Image(systemName: "photo")
+                            .font(.system(size: 28))
+                            .foregroundStyle(Color.missingPhotoIcon)
+                    }
+                    .accessibilityLabel("Photo not available right now")
             } else {
                 Color.missingPhotoBackground
             }
@@ -158,6 +168,7 @@ struct SourcePhotoImage: View {
                 loaded = await PhotoLibraryImages.image(assetID)
                 // Not loading (offline iCloud, limited access) isn't the same as deleted.
                 isMissing = loaded == nil && PhotoLibraryImages.isGone(assetID)
+                isUnavailable = loaded == nil && !isMissing
             }
         }
     }
@@ -189,7 +200,6 @@ extension Color {
     static let missingPhotoBackground = Color(hex: 0xE9EBF3)
     /// The `photo.missing` icon (#6E7499).
     static let missingPhotoIcon = Color(hex: 0x6E7499)
-    /// Chevrons in the "Also in this photo" list (#9AA0C4).
 }
 
 extension Experience {
