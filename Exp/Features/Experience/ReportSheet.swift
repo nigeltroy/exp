@@ -101,6 +101,8 @@ struct ReportSheet: View {
                     SectionFooter("Reports are saved on this iPhone with the photo, so exp. can learn which photos to skip. Nothing is sent anywhere.")
                 }
             }
+            // Reasons are 48 pt rows; the List's own minimum (52 pt) would make them taller.
+            .environment(\.defaultMinListRowHeight, 48)
             .scrollContentBackground(.hidden)
             .background(Color.groupedBackground)
             .navigationTitle("Report an issue")
