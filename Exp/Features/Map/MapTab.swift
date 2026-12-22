@@ -55,8 +55,8 @@ struct MapTab: View {
             NavigationStack {
                 FailedPhotosView(onDone: { showFailed = false })
             }
-            // Retry's toast shows over the sheet; the app's own overlay is behind it.
-            .toastOverlay()
+            // Retry's toast shows over the sheet; the app's own overlay steps aside meanwhile.
+            .toastOverlay(inSheet: true)
             .presentationDetents([.large])
             .presentationDragIndicator(.visible)
         }
