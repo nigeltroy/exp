@@ -1,0 +1,270 @@
+import SwiftUI
+import SwiftData
+import MapKit
+
+/// Full-screen map centred on the user, glass wordmark and locate button, and a status card above the tab bar.
+struct MapTab: View {
+    @Environment(AppModel.self) private var model
+    @Environment(PhotoScanner.self) private var scanner
+    @Environment(LocationService.self) private var location
+    @Environment(Preferences.self) private var preferences
+    @Query(filter: #Predicate<Experience> { !$0.isDone }, sort: \Experience.createdAt, order: .reverse)
+    private var allExperiences: [Experience]
+
+    /// Follows To-do's Past filter: past concerts and events are hidden unless it's on.
+    private var experiences: [Experience] {
+        preferences.showPastEvents ? allExperiences : allExperiences.filter { !$0.isPast() }
+    }
+
+    @State private var position: MapCameraPosition = .userLocation(fallback: .automatic)
+    @State private var selected: Experience?
+    /// Where the map opens when there's no location yet and nothing saved: the user's country.
+    @State private var fallback: MapCameraPosition = .rect(.world)
+
+    var body: some View {
+        Map(position: $position, selection: $selected) {
+            UserAnnotation()
+            ForEach(experiences) { experience in
+                if let coordinate = experience.coordinate {
+                    Annotation(experience.name, coordinate: coordinate, anchor: .bottom) {
+                        ExperiencePin(category: experience.category)
+                    }
+                    .tag(experience)
+                }
+            }
+        }
+        .mapStyle(.standard(pointsOfInterest: .excludingAll))
+        .overlay(alignment: .top) { topBar }
+        .safeAreaInset(edge: .bottom) {
+            if cardState != .hidden {
+                statusCard
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 12)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.smooth, value: cardState)
+        .task { await applyFallbackIfNeeded() }
+        .sheet(item: $selected) { experience in
+            NavigationStack {
+                ExperienceDetailView(experience: experience)
+            }
+            .presentationDetents([.medium, .large])
+        }
+    }
+
+    private var topBar: some View {
+        HStack {
+            Wordmark(size: 20, color: .cobalt, tracking: -0.4)
+                .padding(.horizontal, 16)
+                .frame(height: 40)
+                .glassEffect(.regular, in: .capsule)
+                .accessibilityAddTraits(.isHeader)
+
+            Spacer()
+
+            Button {
+                locateTapped()
+            } label: {
+                Image(systemName: "location.fill")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(Color.cobalt)
+                    .frame(width: 44, height: 44)
+            }
+            .buttonStyle(.plain)
+            .glassEffect(.regular.interactive(), in: .circle)
+            .accessibilityLabel("Centre on me")
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 4)
+    }
+
+    // MARK: Location fallback
+
+    /// Without a location fix and with nothing saved, `.automatic` frames an empty patch of map
+    /// (a blank grid). Open on the user's country instead, then follow them once a fix arrives.
+    private var fallbackCamera: MapCameraPosition {
+        experiences.contains { $0.coordinate != nil } ? .automatic : fallback
+    }
+
+    private func applyFallbackIfNeeded() async {
+        guard location.lastLocation == nil else { return }
+        if let region = await MapFallback.countryRegion() {
+            fallback = .region(region)
+        }
+        // Only move the camera if the user hasn't panned it and there's still no fix.
+        if position.followsUserLocation, location.lastLocation == nil {
+            position = .userLocation(fallback: fallbackCamera)
+        }
+    }
+
+    private func locateTapped() {
+        switch location.access {
+        case .notDetermined:
+            Task {
+                _ = await location.requestWhenInUse()
+                location.startUpdating()
+                withAnimation(.smooth) { position = .userLocation(fallback: fallbackCamera) }
+            }
+        case .denied:
+            // Location was turned off: the only place to turn it back on is iOS Settings.
+            if let url = URL(string: UIApplication.openSettingsURLString) {
+                UIApplication.shared.open(url)
+            }
+        case .whenInUse, .always:
+            withAnimation(.smooth) { position = .userLocation(fallback: fallbackCamera) }
+            location.startUpdating()
+        }
+    }
+
+    // MARK: Status card
+
+    private enum CardState: Equatable {
+        case scanning, importing, empty, modelUnavailable, hidden
+    }
+
+    private var cardState: CardState {
+        if model.importingCount > 0 { return .importing }
+        if scanner.isScanning && experiences.isEmpty { return .scanning }
+        if scanner.phase == .modelUnavailable && experiences.isEmpty { return .modelUnavailable }
+        // The card goes away once the first experience appears.
+        if experiences.isEmpty { return .empty }
+        return .hidden
+    }
+
+    @ViewBuilder
+    private var statusCard: some View {
+        switch cardState {
+        case .scanning:
+            MapStatusCard {
+                HStack(spacing: 12) {
+                    IconTile(systemImage: "sparkle", background: .tintStrong, foreground: .cobalt, glyphSize: 18)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Looking through your photos").font(.rowTitle)
+                        Text(scanSubtitle).font(.caption).foregroundStyle(Color.slate)
+                    }
+                }
+                ProgressBar(value: scanner.progress, height: 6)
+                    .padding(.top, 14)
+            }
+        case .importing:
+            MapStatusCard {
+                HStack(spacing: 12) {
+                    IconTile(systemImage: "sparkle", background: .tintStrong, foreground: .cobalt, glyphSize: 18)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Reading what you shared").font(.rowTitle)
+                        Text("It'll show up here in a moment.").font(.caption).foregroundStyle(Color.slate)
+                    }
+                    Spacer()
+                    ProgressView()
+                }
+            }
+        case .modelUnavailable:
+            MapStatusCard {
+                Text("Apple Intelligence isn't ready").font(.cardTitle)
+                Text("Turn on Apple Intelligence in iOS Settings, or add your own key in Settings › Your API keys. exp. picks up where it left off.")
+                    .font(.bodySmall)
+                    .lineSpacing(3)
+                    .foregroundStyle(Color.slate)
+                    .padding(.top, 4)
+            }
+        case .empty:
+            MapStatusCard {
+                Text("No experiences yet").font(.cardTitle)
+                Text("Snap or screenshot something you want to try, or share a photo to exp. It'll show up here.")
+                    .font(.bodySmall)
+                    .lineSpacing(3)
+                    .foregroundStyle(Color.slate)
+                    .padding(.top, 4)
+            }
+        case .hidden:
+            EmptyView()
+        }
+    }
+
+    private var scanSubtitle: String {
+        if let month = scanner.currentMonthName {
+            return "Now on \(month). Experiences will appear here as they're found."
+        }
+        return "Experiences will appear here as they're found."
+    }
+}
+
+/// White card, 28 pt corners, 18 pt padding, floating shadow.
+private struct MapStatusCard<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) { content }
+            .foregroundStyle(Color.ink)
+            .padding(18)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.white, in: .rect(cornerRadius: 28, style: .continuous))
+            .cardShadow()
+            .accessibilityElement(children: .combine)
+    }
+}
+
+/// Teardrop map pin with the category glyph.
+struct ExperiencePin: View {
+    let category: ExperienceCategory
+
+    var body: some View {
+        UnevenRoundedRectangle(topLeadingRadius: 17, bottomLeadingRadius: 4, bottomTrailingRadius: 17, topTrailingRadius: 17)
+            .fill(category.color)
+            .frame(width: 34, height: 34)
+            .rotationEffect(.degrees(-45))
+            .overlay {
+                Image(systemName: category.systemImage)
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(.white)
+            }
+            .overlay {
+                UnevenRoundedRectangle(topLeadingRadius: 17, bottomLeadingRadius: 4, bottomTrailingRadius: 17, topTrailingRadius: 17)
+                    .stroke(.white, lineWidth: 2)
+                    .frame(width: 34, height: 34)
+                    .rotationEffect(.degrees(-45))
+            }
+            .shadow(color: Color.ink.opacity(0.2), radius: 4, y: 2)
+            .padding(.bottom, 6)
+    }
+}
+
+/// A best guess at where the user is, without location access: the city of the device's
+/// time zone (e.g. Asia/Kolkata → Kolkata), else the country of its region setting.
+/// Found once with MapKit search and cached for the session.
+@MainActor
+enum MapFallback {
+    private static var cached: MKCoordinateRegion?
+
+    static func countryRegion() async -> MKCoordinateRegion? {
+        if let cached { return cached }
+        if let city = timeZoneCity, let center = await search(city) {
+            cached = MKCoordinateRegion(center: center, span: MKCoordinateSpan(latitudeDelta: 0.6, longitudeDelta: 0.6))
+        } else if let country, let center = await search(country) {
+            // Country-sized view, centred on MapKit's point for the country.
+            cached = MKCoordinateRegion(center: center, span: MKCoordinateSpan(latitudeDelta: 20, longitudeDelta: 20))
+        }
+        return cached
+    }
+
+    private static var timeZoneCity: String? {
+        let parts = TimeZone.current.identifier.split(separator: "/")
+        guard parts.count >= 2, let last = parts.last, parts.first != "Etc" else { return nil }
+        // Not combined with the region setting: people often keep a region (e.g. US) that isn't where they live.
+        return last.replacingOccurrences(of: "_", with: " ")
+    }
+
+    private static var country: String? {
+        guard let code = Locale.current.region?.identifier else { return nil }
+        return Locale(identifier: "en_US").localizedString(forRegionCode: code)
+    }
+
+    private static func search(_ query: String) async -> CLLocationCoordinate2D? {
+        let request = MKLocalSearch.Request()
+        request.naturalLanguageQuery = query
+        request.resultTypes = .address
+        let response = try? await MKLocalSearch(request: request).start()
+        return response?.mapItems.first?.location.coordinate
+    }
+}

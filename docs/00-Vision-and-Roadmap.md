@@ -43,27 +43,5 @@ All ingestion sources are **explicitly opt-in and toggleable in Settings**:
 | Calendar | Enabled (toggleable) | Existing events via EventKit for schedule-aware slotting & "Add to Calendar" |
 | Instagram Likes & Saves | Planned (Phase 2) | Placeholder toggle in Settings; Phase 1 uses screenshots |
 
-## Granular Bottom-Up Roadmap (GitHub Tickets)
-
-Every ticket is delivered bottom-up as a single PR linked via `Closes #<id>` and verified by macOS Xcode CI before merging to `main`.
-
-### Milestone 1: Foundation & CI
-- **#1** UX Research, Architecture Spec & Obsidian-Ready Project Docs (`docs/`)
-- **#2** Native iOS App Scaffold (`ExpApp` + `ExpCore` SwiftPM + XcodeGen), SwiftLint & macOS GitHub Actions CI/Signing Pipeline
-
-### Milestone 2: Core Database & Intelligence (`ExpCore`)
-- **#3** Core Domain Models & Central Experience Database Layer (`ExperienceRepository` + SwiftData + InMemory Mock)
-- **#4** Keyword Indexing, Normalization & Multi-Facet Search Engine
-- **#5** Photo Ingestion Pipeline (Privacy Gating, EXIF GPS & Apple Vision OCR + Mocks)
-- **#6** AI Experience Extraction & Place Enrichment Engine (Gemini/OpenAI + Heuristic Fallback + MapKit)
-- **#7** Context-Aware Recommendation Engine & Reminder Planner (Proximity, Morning Digest, Weekly Roundup, Online Slotting)
-
-### Milestone 3: Map-First iOS App & Reminders (`ExpApp`)
-- **#8** Design System & Map-First Primary Experience (Corner / Apple Maps UX)
-- **#9** Location Detail Sheet, EventKit Calendar Actions & Photo Import Preview
-- **#10** Privacy Settings, Live CoreLocation/UserNotifications, Weekly Roundup & E2E Simulator Test Suite
-
 ## Related Notes
-- [[01-UX-Research-and-Design-System]]
-- [[02-Architecture-and-Data-Model]]
-- [[03-CI-CD-and-Signing]]
+- [iOS app notes](ios-app-notes.md): how the app is built, decisions, and each feedback round

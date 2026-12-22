@@ -1,0 +1,201 @@
+import Foundation
+import SwiftData
+import CoreLocation
+import SwiftUI
+
+/// Something the user meant to try: a shop, a place to eat, an event. Stored locally with SwiftData.
+@Model
+final class Experience {
+    @Attribute(.unique) var id: UUID
+    /// "Hay furniture", "Night market"
+    var name: String
+    /// What it is or what it sells: "Furniture store", "T-shirt brand".
+    var summary: String
+    var categoryRaw: String
+    var address: String?
+    var latitude: Double?
+    var longitude: Double?
+    /// Free-form opening hours as read from the photo or provider, e.g. "Mon-Sat 10 AM-6 PM".
+    var openingHours: String?
+    /// For dated things (events, markets, pop-ups).
+    var eventDate: Date?
+    var sourceRaw: String
+    /// PHAsset.localIdentifier when the experience came from the photo library.
+    var sourceAssetID: String?
+    /// Link shared into exp. (Instagram post, web page).
+    var sourceURL: URL?
+    @Attribute(.externalStorage) var thumbnail: Data?
+    var createdAt: Date
+    var isDone: Bool
+    var doneAt: Date?
+
+    init(
+        name: String,
+        summary: String,
+        category: ExperienceCategory,
+        address: String? = nil,
+        coordinate: CLLocationCoordinate2D? = nil,
+        openingHours: String? = nil,
+        eventDate: Date? = nil,
+        source: ExperienceSource,
+        sourceAssetID: String? = nil,
+        sourceURL: URL? = nil,
+        thumbnail: Data? = nil
+    ) {
+        self.id = UUID()
+        self.name = name
+        self.summary = summary
+        self.categoryRaw = category.rawValue
+        self.address = address
+        self.latitude = coordinate?.latitude
+        self.longitude = coordinate?.longitude
+        self.openingHours = openingHours
+        self.eventDate = eventDate
+        self.sourceRaw = source.rawValue
+        self.sourceAssetID = sourceAssetID
+        self.sourceURL = sourceURL
+        self.thumbnail = thumbnail
+        self.createdAt = .now
+        self.isDone = false
+    }
+
+    var category: ExperienceCategory {
+        get { ExperienceCategory(stored: categoryRaw) }
+        set { categoryRaw = newValue.rawValue }
+    }
+
+    var source: ExperienceSource {
+        ExperienceSource(rawValue: sourceRaw) ?? .shared
+    }
+
+    var coordinate: CLLocationCoordinate2D? {
+        guard let latitude, let longitude else { return nil }
+        return CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
+    }
+
+    /// The event date, for kinds that happen on a date. Older saves may have a post's date on a shop: hidden.
+    var datedEvent: Date? { category.isDated ? eventDate : nil }
+
+    /// A dated experience (concert, event…) whose day has gone by. Undated places are never past.
+    func isPast(now: Date = .now) -> Bool {
+        guard let eventDate, category.isDated else { return false }
+        return eventDate < Calendar.current.startOfDay(for: now)
+    }
+
+    func distance(from location: CLLocation?) -> CLLocationDistance? {
+        guard let location, let coordinate else { return nil }
+        return location.distance(from: CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude))
+    }
+}
+
+/// Records each library photo that has been read, so a scan can resume across launches.
+@Model
+final class ScannedPhoto {
+    @Attribute(.unique) var localIdentifier: String
+    var scannedAt: Date
+    var foundExperience: Bool
+
+    init(localIdentifier: String, foundExperience: Bool) {
+        self.localIdentifier = localIdentifier
+        self.scannedAt = .now
+        self.foundExperience = foundExperience
+    }
+}
+
+nonisolated enum ExperienceSource: String, Codable, Sendable {
+    case photo, screenshot, shared
+
+    /// "· from a photo" on the You're set list.
+    var fromLabel: String {
+        switch self {
+        case .photo: "from a photo"
+        case .screenshot: "from a screenshot"
+        case .shared: "shared to exp."
+        }
+    }
+
+    /// Verb for nudges: "the furniture store you snapped".
+    var verb: String {
+        switch self {
+        case .photo: "snapped"
+        case .screenshot: "screenshotted"
+        case .shared: "saved"
+        }
+    }
+}
+
+/// Broad kinds of experience, shown as "What it is". Kept general on purpose (Restaurant, not
+/// "Sticky date puddings"); the specific bit lives in `summary` and stays searchable.
+nonisolated enum ExperienceCategory: String, Codable, CaseIterable, Sendable {
+    case restaurant, cafe, bar, shop, clothing, jewelry, furniture, beauty, market, concert, event, culture, outdoors, activity, other
+
+    /// Reads stored and model-returned values, including the older "food" and "drink".
+    init(stored raw: String) {
+        switch raw.lowercased().trimmingCharacters(in: .whitespaces) {
+        case "food", "restaurant": self = .restaurant
+        case "drink", "cafe", "café", "coffee": self = .cafe
+        case "jewellery", "jewelry": self = .jewelry
+        case "museum", "gallery", "exhibition": self = .culture
+        default: self = ExperienceCategory(rawValue: raw.lowercased()) ?? .other
+        }
+    }
+
+    /// "What it is" in the detail view and the second line of a row.
+    var label: String {
+        switch self {
+        case .restaurant: "Restaurant"
+        case .cafe: "Café"
+        case .bar: "Bar"
+        case .shop: "Shop"
+        case .clothing: "Clothing"
+        case .jewelry: "Jewelry"
+        case .furniture: "Furniture"
+        case .beauty: "Beauty"
+        case .market: "Market"
+        case .concert: "Concert"
+        case .event: "Event"
+        case .culture: "Museum & gallery"
+        case .outdoors: "Outdoors"
+        case .activity: "Activity"
+        case .other: "Other"
+        }
+    }
+
+    /// Happens on a date, so it can be in the past. Other kinds are places you can go any time,
+    /// so a date read from them (a post's date, a screenshot's clock) is ignored.
+    var isDated: Bool {
+        switch self {
+        case .concert, .event, .market, .culture: true
+        default: false
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .restaurant: "fork.knife"
+        case .cafe: "cup.and.saucer"
+        case .bar: "wineglass"
+        case .shop: "bag"
+        case .clothing: "tshirt"
+        case .jewelry: "sparkles"
+        case .furniture: "sofa"
+        case .beauty: "comb"
+        case .market: "basket"
+        case .concert: "music.mic"
+        case .event: "calendar"
+        case .culture: "building.columns"
+        case .outdoors: "leaf"
+        case .activity: "figure.walk"
+        case .other: "mappin"
+        }
+    }
+
+    var color: Color {
+        switch self {
+        case .furniture, .shop, .jewelry, .beauty, .other: .cobalt
+        case .clothing, .restaurant, .cafe, .bar: .accentOrange
+        case .event, .concert, .market, .culture: .navy
+        case .outdoors, .activity: .tileNearby
+        }
+    }
+}

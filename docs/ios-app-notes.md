@@ -1,0 +1,93 @@
+# exp. for iOS
+
+Native SwiftUI app built from the `exp-design` package (onboarding, tabs, Settings, FAQ) and its implementation spec. iPhone only, iOS 26 minimum, no account, no backend.
+
+## Open and run
+
+1. Open `Exp.xcodeproj` in Xcode 26 or later.
+2. Select the **Exp** target › Signing & Capabilities and pick your team. Do the same for **ShareExtension**.
+3. The bundle IDs are `com.nigeltroy.exp` and `com.nigeltroy.exp.share`, sharing the App Group `group.com.nigeltroy.exp`. If you change them, change the App Group in both entitlements files (`Config/`) and in `Shared/ShareInbox.swift`, and the background task IDs in `Config/Exp-Info.plist` and `Exp/Services/Scanning/BackgroundScan.swift`.
+4. Run on a device with Apple Intelligence turned on to see on-device extraction. In the Simulator the flow, permissions and UI all work, but Apple's on-device model may be unavailable; the Map card then says so, and adding a provider key in Settings works instead.
+5. Tests: Product › Test (Swift Testing, `ExpTests`).
+
+The project uses Xcode's folder-synchronised groups, so new files dropped into `Exp/`, `Shared/`, `ShareExtension/` or `ExpTests/` join their target automatically.
+
+## Layout
+
+| Folder | What's in it |
+| --- | --- |
+| `Exp/App` | `ExpApp` (entry point), `AppModel` (services and orchestration), `Preferences`, `RootView` + tab bar, preview support |
+| `Exp/DesignSystem` | Colour tokens, type styles (Space Grotesk + Inter with Dynamic Type), buttons, tiles, chips, progress bar, empty state |
+| `Exp/Features/Onboarding` | Welcome and steps 1 to 6, header, cobalt scaffold and white sheet |
+| `Exp/Features/Map`, `Todo`, `Search`, `Settings`, `Experience` | The four tabs, FAQ, provider picker, API keys, experience row and detail |
+| `Exp/Models` | SwiftData models: `Experience`, `ScannedPhoto` (scan checkpoint) |
+| `Exp/Services` | Permissions, photo scanner, Vision + Foundation Models extraction, Claude / Gemini / OpenAI extractors, Keychain, digest scheduler, nearby monitor, background tasks |
+| `Exp/Resources` | Asset catalogue (app icon, accent colour, illustration SVGs) and the five bundled TTFs |
+| `Shared` | `ShareInbox`, the App Group queue used by the app and the share extension |
+| `ShareExtension` | "Share › exp." from Photos, Instagram, Safari and other apps |
+| `Config` | Info.plists (usage strings, fonts, background modes) and entitlements |
+
+## How it maps to the spec
+
+- **Onboarding** runs once and ends on the Map tab. Every step has a back button, every permission step has "Not now", and each permission is asked only on its own step or from Settings, never at launch. The mock alerts are the real iOS prompts.
+- **Photos**: `PHPhotoLibrary.requestAuthorization(for: .readWrite)`. Full access scans the last 12 months newest first, images only (no videos). Selected photos scans only the selection. No access scans nothing; the share extension still works. Each photo read is recorded, so the scan resumes across launches and in a `BGProcessingTask`. New photos and changes to the selection are picked up through `PHPhotoLibraryChangeObserver`.
+- **Extraction**: Vision reads text and scene labels on device and filters out photos that clearly aren't an experience. Apple Foundation Models then fills a `@Generable` struct (name, what it is, category, address, hours, event date). MapKit search turns the name into a location, biased to where the photo was taken. With a Claude, Gemini or OpenAI key and that provider chosen in Settings › Read photos with, the photo is sent to that provider instead, using structured JSON output. Keys live in the Keychain (this device only). If a provider call fails, exp. falls back to on-device reading.
+- **Model IDs** are in `Exp/Services/Extraction/RemoteExtractors.swift` (`ProviderModels`): `claude-opus-5-5`, `gemini-3.6-flash`, `gpt-6-luna`. Change them there.
+- **Calendar**: EventKit full access, asked when the Calendar card or toggle is turned on. Used for "You're free after 5" in the morning digest.
+- **Notifications**: the morning digest (7 to 10 AM) and weekly digest (Fri, Sat, Sun or Mon, at the morning time) are planned as dated notifications for the week ahead, so each one can name what's on. They're re-planned when experiences or settings change and by a daily refresh task. A day with nothing on gets no morning digest.
+- **Nearby nudges**: When In Use on step 5. `CLMonitor` watches 150 m circles around the 20 closest open experiences. The first time a nudge is due with only When In Use, exp. asks for Always.
+- **Tabs**: native `TabView` with the iOS 26 Liquid Glass bar. Search uses the search tab role, so it sits as the round button on the right with the field at the bottom. The Map uses glass for the wordmark pill and locate button.
+- **Settings**: every permission from onboarding, digest time and day pickers (tap the row title), provider and keys, Privacy and FAQ, version footer.
+
+## Decisions and open items
+
+- **To-do semantics** were open in the spec. The build uses two lists, "To try" (closest first when location is known) and "Done". Swipe right to tick one off; the detail view can also tick off, get directions or delete.
+- **Light mode only.** The design defines a light palette, so `UIUserInterfaceStyle` is set to Light. A dark palette needs design first.
+- **Share extension** only queues what was shared (image, link, caption) in the App Group. The app reads it the next time it opens and shows "Reading what you shared" on the Map. This keeps the extension within its memory limit and means nothing is sent from the extension.
+- **Built and run in Xcode 27.2** (iOS 27.2 Simulator, 19 Dec 2026). Two fixes were needed: `Permissions.swift` now imports `PhotosUI` (for `presentLimitedLibraryPicker`), and `NearbyMonitor` uses `CLLocationManager` region monitoring instead of `CLMonitor`, whose initialiser hit an internal CoreLocation assertion and crashed the app at launch. Unit tests pass.
+- **Follow-up fixes (19 Dec 2026).** Permission steps (3, 4, 5) move on by themselves once the iOS prompt is answered, and "Not now" goes away once the choice is made (Continue stays for when you come back). Tapping the Photos card asks too but stays on step 3 so Calendar can still be picked. With no location fix, the map opens on the city of the device's time zone (or the region setting's country) instead of an empty grid, and the locate button asks for location or opens iOS Settings if it's off. Search uses `TabRole.prominent` on iOS 27 to get the separate round button (`.search` on iOS 26). The project's team is set to HLB952ZK4J.
+- **Feedback round (19 Dec 2026).** The app icon is re-rendered from Space Grotesk Bold with the "exp" x-height centred (the old one sat high because the p's descender was counted). On step 3 and in Settings, Photos can be turned off and on again after access is granted (`Preferences.photosEnabled`; the scanner stops when it's off). Calendar is now two sources, Apple Calendar and Google Calendar. Google Calendar is read through EventKit from the Google account added in iOS Settings › Apps › Calendar › Calendar Accounts (`CalendarSources.isGoogle`); there's no separate Google sign-in. The digests only read the calendars of the sources that are on.
+- **Second feedback round (19 Dec 2026).** Google accounts can't be told apart by name in EventKit (people rename them, e.g. "Work"), so turning Google Calendar on opens a picker of the iPhone's CalDAV accounts with likely Google ones ticked (an email-named calendar, a "Holidays in …" calendar, or "gmail"/"google" in the name); the picked `EKSource` IDs are saved in `Preferences.googleAccountIDs`. Google's "G" (`GoogleG.svg`, vector) marks the Google source. `Wordmark` centres "exp." optically (ink horizontally, x-height vertically) in the map pill and app badges. To-do, Search and Settings use `.toolbarTitleDisplayMode(.inlineLarge)`. Digest time and day are dropdowns under their rows, shown only when the digest is on. Debug builds have Settings › Developer › Reset app, which deletes experiences, scan progress, API keys, scheduled notifications and preferences and returns to onboarding (iOS permissions can't be reset by an app).
+
+### Testing loop (before every install)
+
+Run `scripts/check.sh` (optionally pass a simulator name). It runs the unit tests (`ExpTests`), then the UI tests (`ExpUITests`), and exports the screenshots the UI tests take to `build/check/screenshots` for a person to look over. A change is installed on a phone only after this passes and the screenshots of the screens it touched have been checked.
+
+UI tests check layout, not just that things exist:
+- `testResetConfirmationIsAnchoredToResetButton`: the reset confirmation's popover must sit within 24 pt of the Reset app button. With the dialog attached to the List (the earlier bug) it was 490 pt away and the test fails.
+- `testDigestSubRowsAreCompact`: Time/Day dropdowns are at most 30 pt tall, their label is smaller than the row title and lines up with it, nothing overlaps, and the menu changes the value.
+- `testSettingsScreenshots`: top and bottom of Settings.
+
+UI tests skip onboarding with the launch argument `-onboarding.completed YES`. When adding a popup, menu or sheet, add a test that opens it and checks where it appears.
+
+### Round 4 fixes (Dec 19)
+- The reset confirmation is attached to the Reset app button, so its popover points at the button.
+- Digest Time/Day sub-rows are smaller (13 pt muted label, compact cobalt pill menu, tighter row), following Mobbin references (Yazio, Tiimo, ABY Journal reminders settings). The Google Accounts sub-row uses the same size.
+
+### Round 5 fixes (Dec 19)
+- **Access is asked every time.** Turning Photos on (Settings, or the onboarding card) opens an Off / Selected photos / Full access sheet once iOS has been answered; the first time it's iOS's own prompt, which offers the same three. iOS doesn't let an app lower, raise or reset its own permission, so when a choice needs iOS to change, the sheet says what to set and opens iOS Settings. Turning Photos, the calendars or Nearby nudges off offers to remove the iOS permission too. Reset app now starts every source off, so onboarding asks again instead of silently reusing old answers. Only deleting the app makes iOS forget its answers.
+- **App icons:** Photos, Calendar (today's date) and Instagram look-alikes drawn in SwiftUI (`DesignSystem/AppIcons.swift`), in onboarding and Settings. Check Apple's and Meta's brand guidelines before an App Store release.
+- **Tab titles:** To-do and Settings titles sit at 90 pt from the top, halfway between the toolbar row (62 pt) and iOS's large-title spot (119 pt), using `tabTitleDrop` (18 pt padding outside the NavigationStack). `TabTitleUITests` checks this.
+- **Photo locations:** a photo without a location borrows one from the geotagged photo taken closest in time, within 6 hours (`PhotoLocationIndex`). Library photos never use the phone's current location. With no location, a place is looked up from the text only when the text includes an address. Unit tests: `PhotoLocationTests`.
+- **Camera location tip** on onboarding step 3 once Photos is on. It shows the iOS Settings path and how many of your last 100 photos have no location.
+- `scripts/check.sh` now runs UI tests on the simulator itself (no parallel clones), because iOS prompts didn't behave reliably in clones. Debug builds accept `-uitest.notificationsGranted YES` so UI tests don't depend on the notification prompt.
+- **Onboarding has no Skip** (Dec 19): every step is shown; the UI test checks step 1 has no Skip button.
+- **Settings › Help has only FAQ** (Dec 19): the Privacy row went to the same FAQ, which already answers "Is my data private?". The FAQ gained answers on changing photo access and on why a place could be in the wrong city.
+- **Home location** (Dec 19): Settings › Photos › Home. You set it by searching for a city or by "Use where I am now" (a one-off reading that stays put when you travel). When a photo has no location and none can be borrowed, exp. searches around Home (within 50 km) before trying the text alone. `testHomeLocationCanBeSetAndRemoved` covers it.
+
+### Round 6 (Dec 19)
+- **Home in onboarding:** step 3 has a "Where's home?" card (it opens the same picker as Settings › Photos › Home). Setting Home re-places saved experiences that have no coordinates.
+- **Wording:** the detail button says "I've been here" when there's a place and "I've explored this" when there isn't (a brand, an online shop). "Tick off" is gone everywhere.
+- **General categories:** "What it is" and list rows show a broad category: Restaurant, Café, Bar, Shop, Clothing, Jewelry, Furniture, Beauty, Market, Concert, Event, Museum & gallery, Outdoors, Activity or Other. The specific summary ("Sticky date puddings") is kept and still searchable. Older "food" and "drink" map to Restaurant and Café.
+- **Dates:** only concerts, events, markets and exhibitions keep an event date. Models are told never to use a post's date or the screenshot clock, and dates from other kinds are ignored, including on older saves. Midnight dates show without a time.
+- **Past filter:** a "Past" chip in To-do (off by default) shows concerts and events whose day has gone by. Map and Search follow the same setting (`Preferences.showPastEvents`).
+- **Full-screen photo:** tap the photo in a detail to open it full screen, with pinch or double-tap zoom and swipe-down or ✕ to close. Library photos load the original; shared items only have the saved 360 px thumbnail.
+- Debug builds accept `-uitest.seedExperiences YES`, which seeds four known experiences for `ExperienceUITests`.
+
+### Round 7 (Dec 20): onboarding transitions
+Patterned on Nike's and Pillow's onboarding flows on Mobbin, where the chrome stays still and only the content changes:
+- `OnboardingFlow` draws the blue background, the back button with "N of 6" (the number rolls) and one white sheet. Steps no longer draw their own copies (`OnboardingMotion.isShared`).
+- Each step reports where its sheet starts (`OnboardingSheetTopKey`), and the shared sheet glides to that height. On Welcome and "You're set" it drops off screen, so it rises when you tap Get started.
+- The old step fades out in place in 0.12 s. The new title, then the sheet content, slide 36 pt in from the direction of travel (`.onboardingEntrance`). With Reduce Motion on, they only fade.
+- The steps have explicit zIndex values. Without them, SwiftUI drew the leaving step behind the background, so it vanished instead of fading.
+- Fix (Dec 20): the shared sheet now moves with `.offset`, not `.padding`. Padding it off screen on Welcome and "You're set" made the stack taller than the screen and pushed the bottom button under the home indicator on steps 1 and 6. `OnboardingLayoutUITests` checks that the button ends above the home indicator. Debug builds accept `-uitest.onboardingStep N` to open onboarding at a given step.
