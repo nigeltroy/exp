@@ -213,7 +213,7 @@ struct ExperienceDetailView: View {
                             CompanionRow(experience: other, here: model.location.lastLocation)
                         }
                         // The row sets its own 60 pt height; the List adds no vertical inset.
-                        .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+                        .listRowInsets(.vertical, 0)
                         .accessibilityIdentifier("detail.alsoInPhoto.row")
                     }
                 } header: {

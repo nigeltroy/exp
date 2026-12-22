@@ -50,7 +50,7 @@ struct ReportSheet: View {
                         }
                         .buttonStyle(.plain)
                         // The row sets its own 48 pt height; the List adds no vertical inset.
-                        .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+                        .listRowInsets(.vertical, 0)
                         .accessibilityAddTraits(reason == option ? [.isSelected] : [])
                         .accessibilityIdentifier("report.reason.\(option.rawValue)")
                     }
