@@ -52,6 +52,14 @@ nonisolated enum ShareInbox {
         return try? Data(contentsOf: directory.appending(path: file))
     }
 
+    enum Kind { case photo, link, text }
+
+    /// A picture ("Shared photo"), else a link ("Shared link"), else plain text ("Shared text").
+    static func kind(_ item: Item) -> Kind {
+        if item.imageFile != nil { return .photo }
+        return item.url != nil ? .link : .text
+    }
+
     static func remove(_ item: Item) {
         guard let directory else { return }
         try? FileManager.default.removeItem(at: directory.appending(path: "\(item.id.uuidString).json"))

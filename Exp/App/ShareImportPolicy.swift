@@ -8,6 +8,8 @@ nonisolated struct ShareRecord: Codable, Equatable, Sendable {
     var stops = 0
     /// When the last try failed: the item waits `ScanRetryPolicy.retryDelay` before the next.
     var lastTried: Date?
+    /// `AIProvider.rawValue` of the provider asked on the last failed read, for Couldn’t read's reason.
+    var provider: String?
 }
 
 /// What to do with a shared item that couldn't be read. Being offline, a rejected key or a cancel isn't the item's
@@ -78,6 +80,9 @@ nonisolated struct DefaultsShareRecordStore: ShareRecordStore {
         defaults.set(try? JSONEncoder().encode(records), forKey: Self.key)
     }
 
+    /// Reset app: forgets every shared item's tries.
+    static func removeAll(defaults: UserDefaults = .standard) { defaults.removeObject(forKey: key) }
+
     private func all() -> [String: ShareRecord] {
         defaults.data(forKey: Self.key).flatMap { try? JSONDecoder().decode([String: ShareRecord].self, from: $0) } ?? [:]
     }
@@ -88,7 +93,8 @@ enum ShareImportLoop {
     enum ReadError: Error {
         /// The model isn't ready: keep everything queued.
         case modelUnavailable
-        case failed(ScanFailure)
+        /// `provider`: the provider that was asked, if any.
+        case failed(ScanFailure, provider: String? = nil)
     }
 
     /// Items that may be tried now (callers count these for the Map's "importing" card).
@@ -118,7 +124,12 @@ enum ShareImportLoop {
                 return
             } catch {
                 let failure: ScanFailure
-                if case ReadError.failed(let reason)? = error as? ReadError { failure = reason } else { failure = ScanFailure(error) }
+                if case ReadError.failed(let reason, let provider)? = error as? ReadError {
+                    failure = reason
+                    if let provider { record.provider = provider }
+                } else {
+                    failure = ScanFailure(error)
+                }
                 let decision = ShareImportPolicy.decide(failure, record: &record, now: now())
                 switch decision {
                 case .keepAndStop:
@@ -130,6 +141,29 @@ enum ShareImportLoop {
                 }
             }
             onHandled()
+        }
+    }
+
+    /// Couldn’t read › Retry: reads one item now. Read, it leaves the inbox and its record; failed, it stays with
+    /// its tries as they were (only the provider asked is updated). Returns whether it was read.
+    static func retry<Item: Identifiable>(
+        _ item: Item,
+        store: ShareRecordStore,
+        read: (Item) async throws -> Void,
+        remove: (Item) -> Void
+    ) async -> Bool where Item.ID == UUID {
+        do {
+            try await read(item)
+            remove(item)
+            store.set(nil, for: item.id)
+            return true
+        } catch {
+            if case ReadError.failed(_, let provider?)? = error as? ReadError {
+                var record = store.record(for: item.id)
+                record.provider = provider
+                store.set(record, for: item.id)
+            }
+            return false
         }
     }
 }

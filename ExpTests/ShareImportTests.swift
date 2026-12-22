@@ -126,4 +126,31 @@ struct ShareImportTests {
         DefaultsShareRecordStore(defaults: defaults).set(ShareRecord(tries: 2, stops: 1, lastTried: start), for: id)
         #expect(DefaultsShareRecordStore(defaults: defaults).record(for: id) == ShareRecord(tries: 2, stops: 1, lastTried: start))
     }
+
+    /// Couldn’t read › Retry: a failed retry keeps the item and its tries; a read one leaves the inbox.
+    @Test func failedManualRetryKeepsTheShare() async {
+        let store = MemoryStore()
+        let item = Item()
+        store.set(ShareRecord(tries: 3, stops: 0, lastTried: start), for: item.id)
+        var removed: [UUID] = []
+        let read = await ShareImportLoop.retry(item, store: store, read: { _ in
+            throw ShareImportLoop.ReadError.failed(.counted, provider: "gemini")
+        }, remove: { removed.append($0.id) })
+        #expect(!read)
+        #expect(removed.isEmpty)
+        #expect(store.record(for: item.id).tries == 3)
+        #expect(store.record(for: item.id).provider == "gemini")
+
+        let again = await ShareImportLoop.retry(item, store: store, read: { _ in }, remove: { removed.append($0.id) })
+        #expect(again)
+        #expect(removed == [item.id])
+        #expect(store.records[item.id] == nil)
+    }
+
+    @Test func resetForgetsEveryRecord() {
+        let defaults = UserDefaults(suiteName: "share-reset-\(UUID())")!
+        DefaultsShareRecordStore(defaults: defaults).set(ShareRecord(tries: 1), for: UUID())
+        DefaultsShareRecordStore.removeAll(defaults: defaults)
+        #expect(defaults.data(forKey: "share.records") == nil)
+    }
 }

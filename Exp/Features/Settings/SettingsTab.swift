@@ -7,6 +7,7 @@ struct SettingsTab: View {
     @Environment(Preferences.self) private var preferences
     @Environment(PermissionCenter.self) private var permissions
     @Environment(LocationService.self) private var location
+    @Environment(PhotoScanner.self) private var scanner
     @Environment(\.openURL) private var openURL
 
     @State private var showPhotoAccess = false
@@ -66,6 +67,7 @@ struct SettingsTab: View {
                 case .keys: APIKeysView(onChange: { keysVersion += 1 })
                 case .home: HomeLocationView()
                 case .lookback: LookbackView()
+                case .failed: FailedPhotosView()
                 }
             }
             .sheet(isPresented: $showPhotoAccess) {
@@ -81,6 +83,10 @@ struct SettingsTab: View {
                 Button(prompt.isRemoval ? "Keep access" : "Not now", role: .cancel) {}
             } message: { prompt in
                 Text(prompt.message)
+            }
+            .onAppear {
+                scanner.refreshFailedCount()
+                model.refreshFailedShares()
             }
             .onChange(of: preferences.morningDigestEnabled) { replan() }
             .onChange(of: preferences.morningHour) { replan() }
@@ -360,6 +366,16 @@ struct SettingsTab: View {
                 }
                 .accessibilityIdentifier("settings.lookback")
             }
+            if scanner.failedCount + model.failedShares.count > 0 {
+                NavigationLink(value: SettingsRoute.failed) {
+                    SettingsRow(systemImage: "exclamationmark.triangle.fill", tint: .alertOrange, title: "Couldn’t read") {
+                        Text(FailedCount.label(photos: scanner.failedCount, shares: model.failedShares.count))
+                            .font(.body(15, relativeTo: .subheadline))
+                            .foregroundStyle(Color.muted)
+                    }
+                }
+                .accessibilityIdentifier("settings.failed")
+            }
         } header: {
             SectionHeader("Reading photos")
         } footer: {
@@ -397,6 +413,7 @@ enum SettingsRoute: Hashable {
     case keys
     case home
     case lookback
+    case failed
 }
 
 private enum SettingsPrompt: String, Identifiable {

@@ -27,8 +27,20 @@ final class PhotoScanner: NSObject, PHPhotoLibraryChangeObserver {
     private(set) var foundCount = 0
     /// Photos the automatic scan gave up on after `ScanRetryPolicy.maxAttempts` failures.
     private(set) var failedCount = 0
+    /// False until the failed count is first read at launch: the Map card waits for it.
+    private(set) var hasLoadedFailedCount = false
+    /// Times recent photos, for "About 25 min left".
+    private(set) var clock = ScanClock()
+    /// The person asked for this scan (going further back, Retry all, a rescan), so the Map shows its card
+    /// even when there are experiences already.
+    private(set) var isPersonRequested = false
+    /// Photos in Settings › Couldn't read being tried again right now.
+    private(set) var retrying: Set<String> = []
 
     @ObservationIgnored private var task: Task<Void, Never>?
+    /// Every Retry asked for, each waiting for the one before (one photo at a time). Each removes itself when done.
+    @ObservationIgnored private var retryTasks: [UUID: Task<Void, Never>] = [:]
+    @ObservationIgnored private var lastRetryTask: Task<Void, Never>?
     @ObservationIgnored private var container: ModelContainer?
     @ObservationIgnored private var pipeline: ExperiencePipeline?
     @ObservationIgnored private var locationProvider: () -> CLLocation? = { nil }
@@ -80,6 +92,7 @@ final class PhotoScanner: NSObject, PHPhotoLibraryChangeObserver {
         resumeTask = nil
         rateLimitedUntil = nil
         observeLibraryIfNeeded()
+        isPersonRequested = requestedByPerson
 
         task = Task { [weak self] in
             while let self, !Task.isCancelled {
@@ -94,6 +107,7 @@ final class PhotoScanner: NSObject, PHPhotoLibraryChangeObserver {
                 if !self.needsAnotherPass { break }
             }
             self?.task = nil
+            self?.isPersonRequested = false
         }
     }
 
@@ -110,6 +124,16 @@ final class PhotoScanner: NSObject, PHPhotoLibraryChangeObserver {
             self.rateLimitedUntil = nil
             self.start()
         }
+    }
+
+    /// Reset app: stops every Couldn’t read retry and waits for them, so nothing is saved after it.
+    func cancelRetries() async {
+        let tasks = Array(retryTasks.values)
+        tasks.forEach { $0.cancel() }
+        for task in tasks { await task.value }
+        retryTasks = [:]
+        lastRetryTask = nil
+        retrying = []
     }
 
     /// Stops after the current photo (background time running out, or access revoked).
@@ -132,16 +156,18 @@ final class PhotoScanner: NSObject, PHPhotoLibraryChangeObserver {
         // Where you were when each photo was taken, from the photos that know (dates and coordinates only).
         let locations = PhotoLocationIndex.build(from: assets)
 
-        refreshFailedCount()
+        refreshFailedCount(prune: true)
         totalCount = assets.count
         // Photos settled on earlier runs. Rows for photos now outside the date range are counted too, so
         // this can run slightly ahead; `progress` is capped at 1 and the count is set exactly at the end.
         let settledBefore = min(Self.settledCount(in: context), assets.count)
         processedCount = settledBefore
         foundCount = 0
+        clock.reset()
         phase = .scanning
 
         var pass = ScanPass(store: SwiftDataScanStore(context: context))
+        var failedProviders: [String: String] = [:]
         var stop: ScanStop?
         var offset = 0
         batches: while offset < assets.count {
@@ -159,8 +185,15 @@ final class PhotoScanner: NSObject, PHPhotoLibraryChangeObserver {
                 guard pass.shouldRead(asset.localIdentifier, now: .now) else { continue }
                 currentDate = asset.creationDate
 
-                let outcome = await read(asset, locations: locations, pipeline: pipeline, context: context)
+                let started = Date.now
+                let outcome = await read(asset, locations: locations, pipeline: pipeline, context: context).outcome
+                if case .read = outcome { clock.record(Date.now.timeIntervalSince(started)) }
                 stop = pass.handle(asset.localIdentifier, outcome, cancelled: Task.isCancelled, now: .now)
+                // A failure's row may be written a few photos later (`FailureStreak`): note who was asked until then.
+                if case .failed(_, let failure) = outcome, ManualRetryPolicy.notesProvider(for: failure) {
+                    failedProviders[asset.localIdentifier] = pipeline.activeProvider.rawValue
+                }
+                failedProviders = Self.noteProviders(failedProviders, in: context)
                 try? context.save()
                 processedCount = settledBefore + pass.processed
                 foundCount = pass.found
@@ -170,6 +203,7 @@ final class PhotoScanner: NSObject, PHPhotoLibraryChangeObserver {
 
         if stop == nil {
             stop = pass.finish(now: .now)
+            _ = Self.noteProviders(failedProviders, in: context)
             currentDate = nil
             // iCloud photos skipped for now aren't done: they keep the bar short of the end and the scan comes
             // back for them (`finish` returns a pause).
@@ -181,17 +215,23 @@ final class PhotoScanner: NSObject, PHPhotoLibraryChangeObserver {
             phase = .idle
         }
         try? context.save()
-        refreshFailedCount()
+        refreshFailedCount(prune: true)
         fruitlessPasses = pass.processed > 0 ? 0 : fruitlessPasses + 1
         return stop
     }
 
-    private func read(_ asset: PHAsset, locations: PhotoLocationIndex, pipeline: ExperiencePipeline, context: ModelContext) async -> PhotoOutcome {
+    /// A read's outcome, and the names of the experiences it added (for the retry toast).
+    private struct ReadResult {
+        var outcome: PhotoOutcome
+        var newNames: [String] = []
+    }
+
+    private func read(_ asset: PHAsset, locations: PhotoLocationIndex, pipeline: ExperiencePipeline, context: ModelContext) async -> ReadResult {
         let (image, loadError) = await Self.loadImage(for: asset)
         guard let image else {
             // iCloud download failed (often offline) or the photo can't be decoded.
-            return .failed("The photo couldn't be loaded" + (loadError.map { ": \($0)" } ?? ""),
-                           loadError.map { ScanFailure.imageLoad($0) } ?? .counted)
+            return ReadResult(outcome: .failed(ScannedPhoto.loadFailurePrefix + (loadError.map { ": \($0)" } ?? ""),
+                                               loadError.map { ScanFailure.imageLoad($0) } ?? .counted))
         }
         do {
             let outcome = try await pipeline.process(
@@ -206,11 +246,11 @@ final class PhotoScanner: NSObject, PHPhotoLibraryChangeObserver {
                 home: homeLocation(),
                 into: context
             )
-            return .read(found: outcome.found)
+            return ReadResult(outcome: .read(found: outcome.found), newNames: outcome.newExperiences.map(\.name))
         } catch ExtractionError.modelUnavailable {
-            return .modelUnavailable
+            return ReadResult(outcome: .modelUnavailable)
         } catch {
-            return .failed(String(describing: error), ScanFailure(error))
+            return ReadResult(outcome: .failed(String(describing: error), ScanFailure(error)))
         }
     }
 
@@ -232,33 +272,152 @@ final class PhotoScanner: NSObject, PHPhotoLibraryChangeObserver {
 
     /// The automatic scan stops trying a photo after `ScanRetryPolicy.maxAttempts` failures. These stay
     /// until the person retries them (the retry UI comes with the design for point 7).
-    func refreshFailedCount() {
+    /// Pruning deletes rows, so it runs only when no scan holds a batch of them: at a run's start and end
+    /// (`prune: true`), or when no scan is running.
+    func refreshFailedCount(prune: Bool? = nil) {
         guard let context = container?.mainContext else { return }
+        if prune ?? (task == nil) { pruneGoneFailedPhotos(in: context) }
+        defer { hasLoadedFailedCount = true }
         let limit = ScanRetryPolicy.maxAttempts
         let descriptor = FetchDescriptor<ScannedPhoto>(predicate: #Predicate { !$0.isFinished && $0.failedAttempts >= limit })
         failedCount = (try? context.fetchCount(descriptor)) ?? 0
     }
 
-    /// The person asked to try the failed photos again: clears their failure count and restarts the scan.
-    /// Pass identifiers to retry only some of them.
-    func retryFailed(_ identifiers: [String]? = nil) {
-        guard let context = container?.mainContext else { return }
-        let descriptor = FetchDescriptor<ScannedPhoto>(predicate: #Predicate { !$0.isFinished })
-        for record in (try? context.fetch(descriptor)) ?? [] where identifiers?.contains(record.localIdentifier) ?? true {
-            record.failedAttempts = 0
-            record.interruptions = 0
-            record.scannedAt = .distantPast  // No waiting: the person asked for it.
+    /// Photos deleted from the library leave Couldn’t read, so its count and its list agree.
+    private func pruneGoneFailedPhotos(in context: ModelContext) {
+        let limit = ScanRetryPolicy.maxAttempts
+        let descriptor = FetchDescriptor<ScannedPhoto>(predicate: #Predicate { !$0.isFinished && $0.failedAttempts >= limit })
+        let rows = (try? context.fetch(descriptor)) ?? []
+        guard !rows.isEmpty else { return }
+        let access = PhotoAccess(PHPhotoLibrary.authorizationStatus(for: .readWrite))
+        let found = access == .full ? Self.existing(rows.map(\.localIdentifier)) : []
+        let gone = Set(ManualRetryPolicy.gone(rows.map(\.localIdentifier), access: access) { found.contains($0) })
+        guard !gone.isEmpty else { return }
+        for row in rows where gone.contains(row.localIdentifier) { context.delete(row) }
+        try? context.save()
+    }
+
+    /// Stores the provider asked on each failed row that exists now; returns the ones still waiting for a row.
+    private static func noteProviders(_ providers: [String: String], in context: ModelContext) -> [String: String] {
+        var waiting: [String: String] = [:]
+        for (identifier, provider) in providers {
+            guard let row = row(identifier, in: context) else { waiting[identifier] = provider; continue }
+            if !row.isFinished { row.failedProvider = provider }
         }
+        return waiting
+    }
+
+    /// Which of these photos are still in the library, in one fetch.
+    private nonisolated static func existing(_ identifiers: [String]) -> Set<String> {
+        var found = Set<String>()
+        PHAsset.fetchAssets(withLocalIdentifiers: identifiers, options: nil).enumerateObjects { asset, _, _ in
+            found.insert(asset.localIdentifier)
+        }
+        return found
+    }
+
+    /// Settings › Couldn't read: photos tried `maxAttempts` times, newest first.
+    func failedPhotos() -> [ScannedPhoto] {
+        guard let context = container?.mainContext else { return [] }
+        let limit = ScanRetryPolicy.maxAttempts
+        let descriptor = FetchDescriptor<ScannedPhoto>(
+            predicate: #Predicate { !$0.isFinished && $0.failedAttempts >= limit },
+            sortBy: [SortDescriptor(\.scannedAt, order: .reverse)]
+        )
+        return (try? context.fetch(descriptor)) ?? []
+    }
+
+    enum RetryResult: Equatable {
+        /// Read; the names of the experiences it added (none when nothing was found or all were repeats).
+        case read(newNames: [String])
+        /// Failed again; the row stays with its new reason.
+        case failed
+    }
+
+    /// Settings › Couldn't read: tries these photos again now, one at a time, whether or not a scan is
+    /// running (the scan never picks them on its own). `onResult` is called after each.
+    func retryNow(_ identifiers: [String], onResult: @escaping (String, RetryResult) -> Void) {
+        let queued = identifiers.filter { !retrying.contains($0) }
+        guard !queued.isEmpty, let container, let pipeline else { return }
+        retrying.formUnion(queued)
+        let previous = lastRetryTask
+        let id = UUID()
+        let task = Task { [weak self] in
+            await previous?.value  // One retry at a time, in the order asked.
+            defer { self?.retryTasks[id] = nil }
+            for identifier in queued {
+                guard let self, !Task.isCancelled else { return }
+                let result = await self.retryOne(identifier, container: container, pipeline: pipeline)
+                guard !Task.isCancelled else { return }
+                self.retrying.remove(identifier)
+                onResult(identifier, result)
+            }
+        }
+        retryTasks[id] = task
+        lastRetryTask = task
+    }
+
+    private func retryOne(_ identifier: String, container: ModelContainer, pipeline: ExperiencePipeline) async -> RetryResult {
+        let context = container.mainContext
+        guard Self.row(identifier, in: context) != nil else { return .failed }
+        guard let asset = PhotoLibraryImages.asset(identifier) else {
+            // Only full access proves it was deleted; with Selected photos or none it may still be there.
+            if ManualRetryPolicy.dropsRowForMissingPhoto(access: PhotoAccess(PHPhotoLibrary.authorizationStatus(for: .readWrite))),
+               let row = Self.row(identifier, in: context) {
+                context.delete(row)
+                try? context.save()
+                refreshFailedCount()
+            }
+            return .failed
+        }
+        let result = await read(asset, locations: Self.locationsAround(asset), pipeline: pipeline, context: context)
+        if Task.isCancelled { return .failed }
+        // Fetched again: pruning or Reset may have deleted the row during the read.
+        guard let row = Self.row(identifier, in: context) else { return .failed }
+        ManualRetryPolicy.apply(result.outcome, to: &row.record, now: .now)
+        if case .failed = result.outcome { row.failedProvider = pipeline.activeProvider.rawValue }
         try? context.save()
         refreshFailedCount()
-        startOrQueuePass()
+        if case .read = result.outcome { return .read(newNames: result.newNames) }
+        return .failed
+    }
+
+    /// Swipe › Skip: stop trying this photo; it counts as read with nothing found.
+    func skipFailed(_ identifier: String) {
+        guard let context = container?.mainContext, let row = Self.row(identifier, in: context) else { return }
+        row.isFinished = true
+        row.foundExperience = false
+        row.lastError = nil
+        row.scannedAt = .now
+        try? context.save()
+        refreshFailedCount()
+    }
+
+    /// Photos taken the day either side, to borrow a location from, as the scan would.
+    private nonisolated static func locationsAround(_ asset: PHAsset) -> PhotoLocationIndex {
+        let options = PHFetchOptions()
+        if let date = asset.creationDate {
+            options.predicate = NSPredicate(format: "creationDate >= %@ AND creationDate <= %@",
+                                            date.addingTimeInterval(-86_400) as NSDate, date.addingTimeInterval(86_400) as NSDate)
+        }
+        options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
+        return PhotoLocationIndex.build(from: PHAsset.fetchAssets(with: .image, options: options))
+    }
+
+    private static func row(_ identifier: String, in context: ModelContext) -> ScannedPhoto? {
+        let descriptor = FetchDescriptor<ScannedPhoto>(predicate: #Predicate { $0.localIdentifier == identifier })
+        return try? context.fetch(descriptor).first
     }
 
     /// The person asked for photos the running pass didn't fetch (Retry, going further back): a running scan does
     /// another pass when it ends, else a scan starts now.
     func startOrQueuePass() {
-        if ScanStartPolicy.action(isRunning: task != nil) == .anotherPass { needsAnotherPass = true }
-        else { start(requestedByPerson: true) }
+        if ScanStartPolicy.action(isRunning: task != nil) == .anotherPass {
+            needsAnotherPass = true
+            isPersonRequested = true  // The Map shows the scan card even with experiences saved.
+        } else {
+            start(requestedByPerson: true)
+        }
     }
 
 
@@ -377,4 +536,20 @@ struct SwiftDataScanStore: ScanRecordStore {
         return Dictionary(found.map { ($0.localIdentifier, $0) }, uniquingKeysWith: { first, _ in first })
     }
 }
+
+#if DEBUG
+extension PhotoScanner {
+    /// UI tests (`-uitest.scanCard scanning`): the Map's scan card mid-scan, with time left, without reading
+    /// anything. 120 of 1,240 photos, now on March, 20 photos timed at 1.2 s.
+    func seedScanningForUITests() {
+        phase = .scanning
+        isPersonRequested = true
+        totalCount = 1_240
+        processedCount = 120
+        currentDate = Calendar.current.date(from: DateComponents(year: 2026, month: 3, day: 14))
+        clock.reset()
+        for _ in 0..<ScanClock.window { clock.record(1.2) }
+    }
+}
+#endif
 

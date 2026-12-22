@@ -26,6 +26,9 @@ final class ExperiencePipeline {
         }
     }
 
+    /// The provider a read would ask now.
+    var activeProvider: AIProvider { Self.provider(of: activeExtractor) }
+
     /// What one input came to: each experience in it, new or already saved.
     struct Outcome {
         struct Find {

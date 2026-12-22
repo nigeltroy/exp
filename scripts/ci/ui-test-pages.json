@@ -3,7 +3,7 @@
     "MapTab", "TodoTab", "SearchTab", "SettingsTab",
     "ExperienceDetailView", "PhotoViewer",
     "HomeLocationView", "PhotoAccessSheet", "GoogleAccountsSheet",
-    "ProviderPickerView", "APIKeysView", "FAQView", "ReportSheet", "ToastOverlay", "LookbackView", "LookbackCard",
+    "ProviderPickerView", "APIKeysView", "FAQView", "ReportSheet", "ToastOverlay", "LookbackView", "LookbackCard", "FailedPhotosView",
     "OnboardingFlow", "WelcomeStep", "HowItWorksStep", "PrivacyStep",
     "SourcesStep", "RemindersStep", "NearbyStep", "DoneStep"
   ],
@@ -21,6 +21,9 @@
     "ExperienceUITests/testOpeningAnotherExperienceFromThePhotoViewer": ["TodoTab", "ExperienceDetailView", "PhotoViewer"],
 
     "LookbackUITests/testHowFarBackListAndConfirmation": ["SettingsTab", "LookbackView", "SourcesStep", "LookbackCard"],
+
+    "FailedItemsUITests/testScanCardWithTimeLeft": ["MapTab"],
+    "FailedItemsUITests/testCouldntReadScreens": ["MapTab", "SettingsTab", "FailedPhotosView"],
 
     "SettingsUITests/testResetConfirmationIsAnchoredToResetButton": ["SettingsTab"],
     "SettingsUITests/testDigestSubRowsAreCompact": ["SettingsTab"],

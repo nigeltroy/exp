@@ -161,6 +161,66 @@ protocol ScanRecordStore {
     mutating func setRecord(_ record: PhotoRecord, for localIdentifier: String)
 }
 
+/// Couldn’t read › Retry on one photo, and pruning the list.
+nonisolated enum ManualRetryPolicy {
+    /// A manual retry's result on the photo's record. Read: finished. Failed: it stays in Couldn’t read with its
+    /// tries as they were, so the scan still doesn't pick it on its own.
+    static func apply(_ outcome: PhotoOutcome, to record: inout PhotoRecord, now: Date) {
+        switch outcome {
+        case .read(let found):
+            record.isFinished = true
+            record.foundExperience = found
+            record.lastError = nil
+            record.interruptions = 0
+            record.scannedAt = now
+        case .failed(let message, _):
+            record.lastError = message
+            record.scannedAt = now
+        case .modelUnavailable:
+            record.lastError = "The model isn't available"
+        }
+    }
+
+    /// Retry found no photo: only full access proves it was deleted (the row goes). Otherwise it stays, failed.
+    static func dropsRowForMissingPhoto(access: PhotoAccess) -> Bool { access == .full }
+
+    /// Failures worth naming a provider for. iCloud downloads (`.needsDownload`) never write a row, and a cancel
+    /// or an outage isn't the provider's answer about this photo.
+    static func notesProvider(for failure: ScanFailure) -> Bool {
+        switch failure {
+        case .counted, .transient: true
+        default: false
+        }
+    }
+
+    /// Rows whose photo was deleted from the library. Only full access can tell: with Selected photos (or none) a
+    /// photo exp. can't see may still be there.
+    static func gone(_ identifiers: [String], access: PhotoAccess, exists: (String) -> Bool) -> [String] {
+        guard access == .full else { return [] }
+        return identifiers.filter { !exists($0) }
+    }
+}
+
+/// The Map's "<n> items couldn’t be read" card: dismissed counts for photos and for shares, so one that loads
+/// later than the other can't make the whole total look new. A count lowers its dismissed mark only once loaded
+/// (nil until then), so retries that bring it down let new failures show the card again.
+nonisolated struct FailedNoticeState: Equatable {
+    var photos = 0
+    var shares = 0
+
+    func shows(photos: Int, shares: Int) -> Bool { photos > self.photos || shares > self.shares }
+
+    mutating func lower(photos: Int?, shares: Int?) {
+        if let photos, photos < self.photos { self.photos = photos }
+        if let shares, shares < self.shares { self.shares = shares }
+    }
+
+    mutating func dismiss(photos: Int, shares: Int) {
+        self.photos = photos
+        self.shares = shares
+    }
+}
+
 /// What one photo's read came to.
 nonisolated enum PhotoOutcome: Equatable {
     case read(found: Bool)
