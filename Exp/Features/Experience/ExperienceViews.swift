@@ -93,26 +93,7 @@ struct ExperienceDetailView: View {
     /// The other experiences found in the same picture as this one (its first picture, from the library or shared).
     private var companions: [Experience] {
         guard let pictureID = experience.firstPictureID else { return [] }
-        return firstFoundIn(pictureID).filter { $0.id != experience.id }
-    }
-
-    /// Experiences first found in a picture, in the order they were saved.
-    private func firstFoundIn(_ pictureID: String) -> [Experience] {
-        let key: String? = pictureID
-        let descriptor = FetchDescriptor<Experience>(
-            predicate: #Predicate { $0.sourceAssetID == key || $0.sharedImageID == key },
-            sortBy: [SortDescriptor(\.createdAt)]
-        )
-        return (try? context.fetch(descriptor)) ?? []
-    }
-
-    /// Every experience found in a photo, including ones merged in later: for the photo viewer's panel.
-    private func experiencesInPhoto(_ assetID: String) -> [Experience] {
-        let first = firstFoundIn(assetID)
-        // `moreSourceAssetIDs` is a stored array, which a fetch predicate can't look inside.
-        let merged = ((try? context.fetch(FetchDescriptor<Experience>())) ?? [])
-            .filter { $0.moreSourceAssetIDs.contains(assetID) && !first.contains($0) }
-        return first + merged
+        return context.experiences(firstFoundIn: pictureID).filter { $0.id != experience.id }
     }
 
     @ViewBuilder
@@ -125,7 +106,7 @@ struct ExperienceDetailView: View {
                     .scaledToFit()
                     .frame(maxWidth: .infinity, maxHeight: 260)
                     .clipShape(.rect(cornerRadius: Radius.tile, style: .continuous))
-                    .overlay(alignment: .bottomTrailing) { expandBadge }
+                    .overlay(alignment: .bottomTrailing) { ExpandBadge() }
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Source photo")
@@ -160,25 +141,18 @@ struct ExperienceDetailView: View {
                 photoPage = index
                 showPhoto = true
             } label: {
-                SourcePhotoImage(photo: photo)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // The filled photo is larger than its frame: as an overlay it can't push the badge past the edge.
+                Color.clear
+                    .overlay { SourcePhotoImage(photo: photo) }
+                    .contentShape(.rect)
                     .clipShape(.rect(cornerRadius: Radius.tile, style: .continuous))
-                    .overlay(alignment: .bottomTrailing) { expandBadge }
+                    .overlay(alignment: .bottomTrailing) { ExpandBadge() }
             }
             .buttonStyle(.plain)
             .accessibilityLabel(photos.count > 1 ? "Photo \(index + 1) of \(photos.count), opens full screen" : "Source photo")
             .accessibilityHint(photos.count > 1 ? "" : "Opens it full screen")
             .accessibilityIdentifier("detail.photo")
         }
-    }
-
-    private var expandBadge: some View {
-        Image(systemName: "arrow.up.left.and.arrow.down.right")
-            .font(.system(size: 11, weight: .bold))
-            .foregroundStyle(.white)
-            .padding(7)
-            .background(.black.opacity(0.45), in: .circle)
-            .padding(8)
     }
 
     var body: some View {
@@ -200,7 +174,7 @@ struct ExperienceDetailView: View {
                                 photos: photos,
                                 startIndex: photoPage,
                                 current: experience,
-                                experiencesInPhoto: experiencesInPhoto(_:),
+                                experiencesInPhoto: { context.experiences(inPhoto: $0) },
                                 onOpen: { other in pendingOpen = other }
                             )
                         }
@@ -226,6 +200,12 @@ struct ExperienceDetailView: View {
                 }
                 .listSectionSeparatorTint(Color.separatorLine)
             }
+            #if DEBUG
+            // The photo on screen's tagging panel (Settings › Developer). No picture, no panel.
+            if model.tagging.isOn, photos.indices.contains(photoPage), let key = photos[photoPage].groupID {
+                ForEach([key], id: \.self) { PhotoTagPanel(photoKey: $0) }
+            }
+            #endif
             Section {
                 LabeledContent("What it is", value: experience.category.label)
                 if let address = experience.address {
@@ -292,6 +272,18 @@ struct ExperienceDetailView: View {
     }
 }
 
+/// On a photo that opens full screen.
+struct ExpandBadge: View {
+    var body: some View {
+        Image(systemName: "arrow.up.left.and.arrow.down.right")
+            .font(.system(size: 11, weight: .bold))
+            .foregroundStyle(.white)
+            .padding(7)
+            .background(.black.opacity(0.45), in: .circle)
+            .padding(8)
+    }
+}
+
 /// A row in "Also in this photo": category dot, name, the To-do detail line, and a chevron.
 struct CompanionRow: View {
     let experience: Experience
@@ -313,6 +305,27 @@ struct CompanionRow: View {
         .padding(.vertical, 8)
         .frame(minHeight: 60)
         .accessibilityElement(children: .combine)
+    }
+}
+
+extension ModelContext {
+    /// Experiences first found in a picture (`SourcePhoto.groupID`), in the order they were saved.
+    func experiences(firstFoundIn pictureID: String) -> [Experience] {
+        let key: String? = pictureID
+        let descriptor = FetchDescriptor<Experience>(
+            predicate: #Predicate { $0.sourceAssetID == key || $0.sharedImageID == key },
+            sortBy: [SortDescriptor(\.createdAt)]
+        )
+        return (try? fetch(descriptor)) ?? []
+    }
+
+    /// Every experience found in a picture, including ones merged in later.
+    func experiences(inPhoto pictureID: String) -> [Experience] {
+        let first = experiences(firstFoundIn: pictureID)
+        // `moreSourceAssetIDs` is a stored array, which a fetch predicate can't look inside.
+        let merged = ((try? fetch(FetchDescriptor<Experience>())) ?? [])
+            .filter { $0.moreSourceAssetIDs.contains(pictureID) && !first.contains($0) }
+        return first + merged
     }
 }
 

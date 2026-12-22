@@ -250,12 +250,63 @@ extension View {
     /// of an iPhone 18 Pro) and the default large-title position (119 pt), which Nigel found too high
     /// and too low respectively. Apply outside the tab's NavigationStack. Checked by
     /// `TabTitleUITests` in ExpUITests.
+    ///
+    /// The navigation controller's own safe area, not padding: its bar moves down, and every screen in the stack still
+    /// runs up behind the status bar.
     func tabTitleDrop(background: Color) -> some View {
-        padding(.top, TabTitle.drop)
+        self.background(NavigationBarDrop(drop: TabTitle.drop).accessibilityHidden(true))
             .background(background.ignoresSafeArea())
     }
 }
 
+/// Finds the tab's navigation controller next to it and lowers its bar. SwiftUI's `safeAreaPadding` doesn't reach the bar.
+private struct NavigationBarDrop: UIViewControllerRepresentable {
+    let drop: CGFloat
+
+    func makeUIViewController(context: Context) -> Finder { Finder(drop: drop) }
+    func updateUIViewController(_ finder: Finder, context: Context) { finder.apply() }
+
+    final class Finder: UIViewController {
+        private let drop: CGFloat
+
+        init(drop: CGFloat) {
+            self.drop = drop
+            super.init(nibName: nil, bundle: nil)
+        }
+
+        @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+
+        override func loadView() {
+            view = UIView()
+            view.isUserInteractionEnabled = false
+        }
+
+        override func viewIsAppearing(_ animated: Bool) {
+            super.viewIsAppearing(animated)
+            apply()
+        }
+
+        override func viewDidLayoutSubviews() {
+            super.viewDidLayoutSubviews()
+            apply()
+        }
+
+        func apply() {
+            guard let parent, let navigation = Self.navigation(in: parent), navigation.additionalSafeAreaInsets.top != drop else { return }
+            navigation.additionalSafeAreaInsets.top = drop
+        }
+
+        private static func navigation(in controller: UIViewController) -> UINavigationController? {
+            if let found = controller as? UINavigationController { return found }
+            for child in controller.children {
+                if let found = navigation(in: child) { return found }
+            }
+            return nil
+        }
+    }
+}
+
 enum TabTitle {
-    static let drop: CGFloat = 18
+    /// From the toolbar row's 62 pt to 90 pt.
+    static let drop: CGFloat = 28
 }

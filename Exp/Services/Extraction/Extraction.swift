@@ -174,7 +174,17 @@ nonisolated enum VisionAnalyzer {
     struct Result: Sendable {
         var text: [String]
         var labels: [String]
+        #if DEBUG
+        /// Every label at 0.1 or above, for photo tagging.
+        var allLabels: [SceneLabel] = []
+        #endif
     }
+
+    /// Labels above this go to the filter and the extractor.
+    static let labelThreshold: Float = 0.35
+    static let maxLabels = 8
+    /// Photos with at least this many words pass the filter.
+    static let minimumWords = 3
 
     @concurrent
     static func analyze(_ image: CGImage) async -> Result {
@@ -184,21 +194,41 @@ nonisolated enum VisionAnalyzer {
         let text = (try? await textRequest.perform(on: image))?
             .compactMap { $0.topCandidates(1).first?.string } ?? []
 
-        let labels = (try? await ClassifyImageRequest().perform(on: image))?
-            .filter { $0.confidence > 0.35 }
-            .prefix(8)
-            .map(\.identifier) ?? []
+        let observations = (try? await ClassifyImageRequest().perform(on: image)) ?? []
+        let labels = observations
+            .filter { $0.confidence > labelThreshold }
+            .prefix(maxLabels)
+            .map(\.identifier)
 
+        #if DEBUG
+        let all = observations.filter { $0.confidence >= 0.1 }.map { SceneLabel(name: $0.identifier, confidence: $0.confidence) }
+        return Result(text: text, labels: Array(labels), allLabels: all)
+        #else
         return Result(text: text, labels: Array(labels))
+        #endif
     }
+
+    #if DEBUG
+    /// The labels the filter and the extractor get, out of all of them.
+    static func usedLabels(_ all: [SceneLabel]) -> [String] {
+        all.filter { $0.confidence > labelThreshold }.prefix(maxLabels).map(\.name)
+    }
+    #endif
 
     /// Cheap pre-filter so the language model only sees photos that might be an experience.
     static func isCandidate(_ result: Result) -> Bool {
-        let words = result.text.joined(separator: " ").split(whereSeparator: \.isWhitespace)
-        if words.count >= 3 { return true }
+        wordCount(result.text) >= minimumWords || !matchingLabels(result.labels).isEmpty
+    }
+
+    static func wordCount(_ text: [String]) -> Int {
+        text.joined(separator: " ").split(whereSeparator: \.isWhitespace).count
+    }
+
+    /// The labels that look like somewhere to go.
+    static func matchingLabels(_ labels: [String]) -> [String] {
         let hints = ["store", "shop", "storefront", "restaurant", "cafe", "bar", "market", "poster", "sign",
                      "menu", "museum", "gallery", "boutique", "bakery", "clothing", "furniture", "building", "food"]
-        return result.labels.contains { label in hints.contains { label.localizedCaseInsensitiveContains($0) } }
+        return labels.filter { label in hints.contains { label.localizedCaseInsensitiveContains($0) } }
     }
 }
 

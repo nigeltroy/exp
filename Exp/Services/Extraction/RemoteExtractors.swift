@@ -38,7 +38,10 @@ nonisolated enum ProviderHTTP {
     }
 
     static func decode(_ text: String) throws -> [ExtractedExperience] {
-        try JSONDecoder().decode(ExtractedExperienceList.self, from: Data(text.utf8)).experiences
+        #if DEBUG
+        ModelOutputBox.current?.set(text)
+        #endif
+        return try JSONDecoder().decode(ExtractedExperienceList.self, from: Data(text.utf8)).experiences
     }
 }
 

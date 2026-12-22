@@ -86,7 +86,7 @@ nonisolated struct AppleExtractor: ExperienceExtractor {
         } else {
             generated = try await session.respond(to: prompt, generating: GeneratedExperienceList.self, options: options).content
         }
-        return generated.experiences.map { item in
+        let found = generated.experiences.map { item in
             ExtractedExperience(
                 isExperience: item.isExperience,
                 name: item.name,
@@ -97,6 +97,12 @@ nonisolated struct AppleExtractor: ExperienceExtractor {
                 eventDate: item.eventDate
             )
         }
+        #if DEBUG
+        if let box = ModelOutputBox.current, let json = try? JSONEncoder().encode(ExtractedExperienceList(experiences: found)) {
+            box.set(String(decoding: json, as: UTF8.self))
+        }
+        #endif
+        return found
     }
 
     /// The 1280 px JPEG the pipeline already made. The framework scales it for the model.
