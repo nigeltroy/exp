@@ -572,15 +572,19 @@ def tests_that_ran(results):
 
 
 def retried_tests(results):
-    """Tests that failed once and then passed: worth a look, though they don't fail the run."""
+    """Tests with a failed try, in a run that passed: worth a look, though they don't fail it."""
     retried = []
 
+    def failed_try(node):
+        return (node.get("nodeType") in ("Repetition", "Test Case Run") and node.get("result") == "Failed"
+                or any(failed_try(child) for child in node.get("children", [])))
+
     def visit(node):
-        children = node.get("children", [])
-        if node.get("nodeType") == "Test Case" and node.get("result") == "Passed" and any(
-                c.get("nodeType") == "Repetition" and c.get("result") == "Failed" for c in children):
-            retried.append(node.get("nodeIdentifier", node["name"]))
-        for child in children:
+        if node.get("nodeType") == "Test Case":
+            if failed_try(node):
+                retried.append(node.get("nodeIdentifier", node["name"]))
+            return
+        for child in node.get("children", []):
             visit(child)
 
     for node in results.get("testNodes", []):

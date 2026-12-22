@@ -16,6 +16,14 @@ def api(path, *options):
     return json.loads(result) if result.strip() else None
 
 
+def latest_like(run, runs):
+    """The newest run in the same concurrency group, which a re-run would cancel. A pull request has its own
+    group; pushes and runs started by hand share the branch's."""
+    def group(r):
+        return r["event"] == "pull_request"
+    return max(r["id"] for r in runs + [run] if group(r) == group(run))
+
+
 def reason_to_leave(run, jobs, annotations, latest_run_id, open_pulls):
     """Why this run should not be queued again, or None if it should.
 
@@ -39,12 +47,11 @@ def main():
     jobs = api(f"repos/{repo}/actions/runs/{run_id}/jobs?per_page=100")["jobs"]
     annotations = {job["id"]: [a["message"] for a in api(f"repos/{repo}/check-runs/{job['id']}/annotations")]
                    for job in jobs if job["conclusion"] not in FINE}
-    query = ("-X", "GET", "-f", f"branch={run['head_branch']}")
-    runs = api(f"repos/{repo}/actions/workflows/{run['workflow_id']}/runs", *query, "-f", f"event={run['event']}")
+    runs = api(f"repos/{repo}/actions/workflows/{run['workflow_id']}/runs?per_page=100",
+               "-X", "GET", "-f", f"branch={run['head_branch']}")["workflow_runs"]
     owner = run["head_repository"]["owner"]["login"]
     pulls = api(f"repos/{repo}/pulls", "-X", "GET", "-f", "state=open", "-f", f"head={owner}:{run['head_branch']}")
-    latest = max(r["id"] for r in runs["workflow_runs"])
-    reason = reason_to_leave(run, jobs, annotations, latest, pulls)
+    reason = reason_to_leave(run, jobs, annotations, latest_like(run, runs), pulls)
     if reason:
         print(f"Left as it is: {reason}.")
         return

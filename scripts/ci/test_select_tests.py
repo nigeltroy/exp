@@ -194,8 +194,11 @@ class VerifyTests(unittest.TestCase):
             return {"nodeType": "Test Case", "name": name, "nodeIdentifier": name, "result": tries[-1],
                     "children": [{"nodeType": "Repetition", "name": "Run", "result": t} for t in tries]}
         results = {"testNodes": [{"nodeType": "Test Plan", "name": "Exp", "children": [
-            case("flaky()", "Failed", "Passed"), case("good()", "Passed"), case("bad()", "Failed", "Failed")]}]}
-        self.assertEqual(s.retried_tests(results), ["flaky()"])
+            case("flaky()", "Failed", "Passed"), case("good()", "Passed"),
+            {"nodeType": "Test Case", "name": "each(_:)", "nodeIdentifier": "each(_:)", "result": "Passed", "children": [
+                {"nodeType": "Arguments", "name": "1", "result": "Passed", "children": [
+                    {"nodeType": "Test Case Run", "name": "Run 1", "result": "Failed"}]}]}]}]}
+        self.assertEqual(s.retried_tests(results), ["flaky()", "each(_:)"])
 
 
 if __name__ == "__main__":

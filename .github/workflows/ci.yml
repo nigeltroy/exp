@@ -44,19 +44,23 @@ jobs:
           { echo "args<<END_OF_ARGS"; cat "$RUNNER_TEMP/only-testing.txt"; echo "END_OF_ARGS"; } >> "$GITHUB_OUTPUT"
 
   # The required check. It must run whatever happens to the job above, because GitHub counts a skipped
-  # job as passed: with no usable mode it runs on Linux and fails in its first step.
+  # job as passed: with no usable mode it runs on Linux and fails in its first step. That includes a run
+  # cancelled while the tests were being chosen. Cancelling later stops this job as usual.
   test:
     name: Build & test (unit + UI)
     needs: select
-    if: ${{ !cancelled() }}
-    runs-on: ${{ contains(fromJSON('["all", "some", "build"]'), needs.select.outputs.mode) && 'xcode-27' || 'ubuntu-latest' }}
+    if: ${{ !cancelled() || needs.select.result != 'success' }}
+    runs-on: ${{ needs.select.result == 'success' && contains(fromJSON('["all", "some", "build"]'), needs.select.outputs.mode) && 'xcode-27' || 'ubuntu-latest' }}
     timeout-minutes: 60
     env:
       MODE: ${{ needs.select.outputs.mode }}
 
     steps:
       - name: Check the choice is one the steps below handle
+        env:
+          RESULT: ${{ needs.select.result }}
         run: |
+          [ "$RESULT" = "success" ] || { echo "::error::Choosing the tests ended as '$RESULT'"; exit 1; }
           case "$MODE" in
             all|some|build|skip) echo "Mode: $MODE" ;;
             *) echo "::error::No usable mode ('$MODE') from the job that chooses the tests"; exit 1 ;;

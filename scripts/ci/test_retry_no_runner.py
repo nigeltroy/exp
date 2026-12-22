@@ -1,7 +1,7 @@
 """Tests for retry_no_runner.py."""
 import unittest
 
-from retry_no_runner import reason_to_leave
+from retry_no_runner import latest_like, reason_to_leave
 
 RUN = {"id": 7, "event": "pull_request", "head_sha": "abc"}
 CHOSE = {"id": 1, "name": "Choose", "conclusion": "success", "steps": [{}]}
@@ -21,6 +21,11 @@ class ReasonToLeaveTests(unittest.TestCase):
         self.assertIn("another reason", reason_to_leave(RUN, [NO_MAC], {2: ["Canceled by a newer run"]}, 7, PULLS))
         also_failed = dict(CHOSE, conclusion="failure")
         self.assertIn("another reason", reason_to_leave(RUN, [NO_MAC, also_failed], {**MESSAGES, 1: []}, 7, PULLS))
+
+    def test_runs_that_share_a_concurrency_group(self):
+        push, by_hand, pull = ({"id": i, "event": e} for i, e in ((1, "push"), (2, "workflow_dispatch"), (3, "pull_request")))
+        self.assertEqual(latest_like(push, [push, by_hand, pull]), 2)
+        self.assertEqual(latest_like(pull, [push, by_hand, pull]), 3)
 
     def test_leaves_runs_nobody_needs_any_more(self):
         self.assertIn("newer run", reason_to_leave(RUN, [NO_MAC], MESSAGES, 8, PULLS))
