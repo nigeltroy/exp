@@ -5,7 +5,8 @@ final class OnboardingSourcesUITests: XCTestCase {
     func testPhotosCardAsksForLevelAndShowsCameraLocationTip() throws {
         // First time: iOS's own prompt is the choice.
         let app = XCUIApplication()
-        app.launchArguments += ["-onboarding.completed", "NO"]
+        // Start from the default range: a retry would find the year that the first try picked and saved.
+        app.launchArguments += ["-onboarding.completed", "NO", "-scan.range", "sixMonths"]
         resetPhotosAuthorization(app)
         app.launch()
 

@@ -128,11 +128,20 @@ jobs:
       - name: Start the simulator and wait until it is ready
         if: env.MODE == 'all' || env.MODE == 'some'
         timeout-minutes: 15
-        run: xcrun simctl bootstatus "${{ steps.sim.outputs.udid }}" -b
+        run: |
+          # TEMPORARY: find what keeps the Mac busy between the boot and the first test.
+          nohup bash -c 'for i in $(seq 1 60); do
+            echo "=== $(date +%T) load $(sysctl -n vm.loadavg) $(memory_pressure -Q | tail -1) $(sysctl -n vm.swapusage)"
+            ps -Aro %cpu,rss,etime,comm | head -9
+            x=$(pgrep -x xcodebuild | head -1)
+            if [ -n "$x" ] && [ $((i % 4)) = 0 ]; then sample "$x" 1 -mayDie 2>/dev/null | grep -A45 "Call graph" | cut -c1-200; fi
+            sleep 10; done' > "$RUNNER_TEMP/busy.txt" 2>&1 &
+          xcrun simctl bootstatus "${{ steps.sim.outputs.udid }}" -b
 
       - name: Run the chosen unit and UI tests
         if: env.MODE == 'all' || env.MODE == 'some'
-        # A failed test gets one more try, in a fresh launch of the app. The next step names any that needed it.
+        # A failed test gets one more try. The next step names any that needed it. (Asking xcodebuild to relaunch
+        # the app for the retry repeats the whole UI suite, not only the failed test.)
         env:
           ARGS: ${{ needs.select.outputs.args }}
         run: |
@@ -149,8 +158,12 @@ jobs:
             -derivedDataPath "$RUNNER_TEMP/DerivedData" \
             -resultBundlePath TestResults.xcresult \
             -parallel-testing-enabled NO \
-            -retry-tests-on-failure -test-iterations 2 -test-repetition-relaunch-enabled YES \
+            -retry-tests-on-failure -test-iterations 2 \
             ${ONLY[@]+"${ONLY[@]}"}
+
+      - name: What kept the Mac busy (temporary)
+        if: always() && (env.MODE == 'all' || env.MODE == 'some')
+        run: cat "$RUNNER_TEMP/busy.txt"
 
       - name: Check that every chosen test ran
         # xcodebuild passes without a word when a name in -only-testing matches no test.
