@@ -49,7 +49,8 @@ final class CostUITests: XCTestCase {
         let estimate = app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'All photos: '")).firstMatch
         XCTAssertTrue(estimate.exists, "The dialog shows each choice's estimate")
         attach(app, "Rescan photos – dialog")
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.06)).tap()
+        let dismiss = app.otherElements["PopoverDismissRegion"]
+        if dismiss.exists { dismiss.tap() } else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75)).tap() }
         XCTAssertTrue(all.waitForNonExistence(timeout: 3), "Tapping outside closes it without rescanning")
     }
 
