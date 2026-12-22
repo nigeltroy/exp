@@ -41,7 +41,7 @@ nonisolated enum ProviderHTTP {
         #if DEBUG
         ModelOutputBox.current?.set(text)
         #endif
-        try JSONDecoder().decode(ExtractedExperienceList.self, from: Data(text.utf8)).experiences
+        return try JSONDecoder().decode(ExtractedExperienceList.self, from: Data(text.utf8)).experiences
     }
 }
 
