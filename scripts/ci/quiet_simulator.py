@@ -31,7 +31,7 @@ OFF = [
     "searchd", "searchtoold", "spotlightknowledged", "spotlightknowledged.updater",
     # The App Store, push from a server, and music. exp.'s notifications are local.
     "appstored", "appstorecomponentsd", "apsd", "itunescloudd", "itunesstored", "videosubscriptionsd",
-    "assetsubscriptiond", "musicd",
+    "assetsubscriptiond", "musicd", "amsengagementd",
     # Family Sharing and Screen Time.
     "familycircled", "FamilyControlsAgent", "familynotification", "askpermissiond", "asktod", "ScreenTimeAgent",
     "ScreenTimeSettingsAgent", "UsageTrackingAgent",

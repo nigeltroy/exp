@@ -84,7 +84,7 @@ jobs:
 
       - name: Build the app and its tests
         if: env.MODE != 'skip'
-        # Before the simulator starts: booting it at the same time makes both several times slower.
+        # Before the simulator starts, so they don't compete for the Mac's 3 cores.
         # Signed to run locally, which needs no account and gives the app its App Group and Keychain.
         run: |
           xcodebuild build-for-testing \
@@ -131,13 +131,6 @@ jobs:
         # Without the services exp. doesn't use, or they keep the Mac overloaded for minutes after the boot.
         run: |
           python3 scripts/ci/quiet_simulator.py "${{ steps.sim.outputs.udid }}"
-          # TEMPORARY: find what keeps the Mac busy between the boot and the first test.
-          nohup bash -c 'for i in $(seq 1 90); do
-            echo "=== $(date +%T) load $(sysctl -n vm.loadavg) $(memory_pressure -Q | tail -1) $(sysctl -n vm.swapusage)"
-            ps -Aro %cpu,rss,etime,comm | head -9
-            x=$(pgrep -x xcodebuild | head -1)
-            if [ -n "$x" ] && [ $((i % 4)) = 0 ]; then sample "$x" 1 -mayDie 2>/dev/null | grep -A45 "Call graph" | cut -c1-200; fi
-            sleep 10; done' > "$RUNNER_TEMP/busy.txt" 2>&1 &
           xcrun simctl bootstatus "${{ steps.sim.outputs.udid }}" -b
           xcrun simctl spawn "${{ steps.sim.outputs.udid }}" launchctl print-disabled system > "$RUNNER_TEMP/services.txt"
           grep -E '"com.apple.chronod" => (disabled|true)' "$RUNNER_TEMP/services.txt" \
@@ -165,10 +158,6 @@ jobs:
             -parallel-testing-enabled NO \
             -retry-tests-on-failure -test-iterations 2 \
             ${ONLY[@]+"${ONLY[@]}"}
-
-      - name: What kept the Mac busy (temporary)
-        if: always() && (env.MODE == 'all' || env.MODE == 'some')
-        run: cat "$RUNNER_TEMP/busy.txt"
 
       - name: Check that every chosen test ran
         # xcodebuild passes without a word when a name in -only-testing matches no test.
