@@ -98,7 +98,7 @@ struct TodoTab: View {
             EmptyStateView(
                 systemImage: "checklist",
                 title: "Nothing to try yet",
-                message: "Experiences exp. finds are listed here, closest first. Mark one as been once you've gone."
+                message: "Experiences exp. finds are listed here, closest first. Tick one off once you've been."
             )
         case .done:
             EmptyStateView(

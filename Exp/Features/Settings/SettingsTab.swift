@@ -49,7 +49,7 @@ struct SettingsTab: View {
                 Section {
                     Text("exp. \(Bundle.main.shortVersion)")
                         .font(.caption)
-                        .foregroundStyle(Color.disabledForeground)
+                        .foregroundStyle(Color.muted)
                         .frame(maxWidth: .infinity)
                         .listRowBackground(Color.clear)
                 }
@@ -247,15 +247,14 @@ struct SettingsTab: View {
                     .labelsHidden()
             }
             if notificationBinding(preferences.morningDigestEnabled).wrappedValue {
-                SubSettingRow(title: "Time") {
-                    CompactMenuPicker(
-                        "Morning digest time",
-                        selection: preferences.morningHour,
-                        options: DigestHour.allCases,
-                        label: \.label
-                    )
-                    .accessibilityIdentifier("settings.morningTime")
-                }
+                CompactMenuRow(
+                    "Time",
+                    accessibilityTitle: "Morning digest time",
+                    selection: preferences.morningHour,
+                    options: DigestHour.allCases,
+                    label: \.label
+                )
+                .accessibilityIdentifier("settings.morningTime")
             }
 
             SettingsRow(systemImage: "calendar.badge.clock", tint: .tileWeekly, title: "Weekly digest") {
@@ -263,15 +262,14 @@ struct SettingsTab: View {
                     .labelsHidden()
             }
             if notificationBinding(preferences.weeklyDigestEnabled).wrappedValue {
-                SubSettingRow(title: "Day") {
-                    CompactMenuPicker(
-                        "Weekly digest day",
-                        selection: preferences.weeklyDay,
-                        options: DigestDay.allCases,
-                        label: \.fullLabel
-                    )
-                    .accessibilityIdentifier("settings.weeklyDay")
-                }
+                CompactMenuRow(
+                    "Day",
+                    accessibilityTitle: "Weekly digest day",
+                    selection: preferences.weeklyDay,
+                    options: DigestDay.allCases,
+                    label: \.fullLabel
+                )
+                .accessibilityIdentifier("settings.weeklyDay")
             }
 
             SettingsRow(systemImage: "mappin", tint: .tileNearby, title: "Nearby nudges", subtitle: location.access.settingsLabel) {
@@ -551,14 +549,18 @@ private struct PillLabel: View {
 
 /// A small pill that opens a menu: the value control for a sub-setting.
 /// Smaller than a full row's value so it reads as belonging to the row above.
-private struct CompactMenuPicker<Option: Hashable & Identifiable>: View {
+/// A sub-row whose whole width opens a menu of options (Time, Day), like the Access, Home and
+/// Accounts rows: the label on the left, the current value in a compact pill on the right.
+private struct CompactMenuRow<Option: Hashable & Identifiable>: View {
     let title: String
+    let accessibilityTitle: String
     @Binding var selection: Option
     let options: [Option]
     let label: KeyPath<Option, String>
 
-    init(_ title: String, selection: Binding<Option>, options: [Option], label: KeyPath<Option, String>) {
+    init(_ title: String, accessibilityTitle: String, selection: Binding<Option>, options: [Option], label: KeyPath<Option, String>) {
         self.title = title
+        self.accessibilityTitle = accessibilityTitle
         self._selection = selection
         self.options = options
         self.label = label
@@ -566,13 +568,17 @@ private struct CompactMenuPicker<Option: Hashable & Identifiable>: View {
 
     var body: some View {
         Menu {
-            Picker(title, selection: $selection) {
+            Picker(accessibilityTitle, selection: $selection) {
                 ForEach(options) { Text($0[keyPath: label]).tag($0) }
             }
         } label: {
-            PillLabel(text: selection[keyPath: label])
+            SubSettingRow(title: title) {
+                PillLabel(text: selection[keyPath: label])
+            }
+            .contentShape(.rect)
         }
-        .accessibilityLabel(title)
+        .buttonStyle(.plain)
+        .accessibilityLabel(accessibilityTitle)
         .accessibilityValue(selection[keyPath: label])
     }
 }

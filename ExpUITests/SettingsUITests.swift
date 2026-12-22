@@ -63,8 +63,13 @@ final class SettingsUITests: XCTestCase {
 
         let mainRow = app.staticTexts["Morning digest"].frame
         let timeLabel = app.staticTexts["Time"].frame
-        XCTAssertLessThanOrEqual(time.frame.height, 30, "Time dropdown is \(time.frame.height) pt tall")
-        XCTAssertLessThanOrEqual(day.frame.height, 30, "Day dropdown is \(day.frame.height) pt tall")
+        // The whole sub-row opens the menu (design: like Access, Home and Accounts), so the tap target
+        // spans the row and is a comfortable height, while staying shorter than a main row.
+        for (name, row) in [("Time", time), ("Day", day)] {
+            XCTAssertGreaterThan(row.frame.width, app.frame.width * 0.6, "\(name) row isn't the full-width tap target")
+            XCTAssertGreaterThanOrEqual(row.frame.height, 30, "\(name) row is only \(row.frame.height) pt tall")
+            XCTAssertLessThanOrEqual(row.frame.height, 50, "\(name) row is \(row.frame.height) pt tall")
+        }
         XCTAssertLessThan(timeLabel.height, mainRow.height, "Sub-row label should be smaller than the row title")
         XCTAssertEqual(timeLabel.minX, mainRow.minX, accuracy: 2, "Sub-row should line up with the row title above it")
 
