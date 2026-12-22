@@ -44,7 +44,8 @@ final class FailedItemsUITests: XCTestCase {
         }
         for index in 0..<2 {
             let cell = app.cells.containing(.button, identifier: "failed.share.retry").firstMatch
-            guard cell.waitForExistence(timeout: 3) else { break }
+            XCTAssertTrue(cell.waitForExistence(timeout: 3), "Both seeded shared items are listed")
+            guard cell.exists else { break }
             cell.swipeLeft()
             app.buttons["Delete"].firstMatch.tap()
             // The confirmation's own Delete button is the last one on screen.
