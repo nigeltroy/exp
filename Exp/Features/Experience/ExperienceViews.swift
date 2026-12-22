@@ -141,6 +141,9 @@ struct ExperienceDetailView: View {
                 }
             }
         }
+        // Grouped background with white cards, as in Settings (design: detail and Map sheet).
+        .scrollContentBackground(.hidden)
+        .background(Color.groupedBackground)
         .tint(.cobalt)
         .navigationTitle(experience.name)
         .navigationBarTitleDisplayMode(.inline)

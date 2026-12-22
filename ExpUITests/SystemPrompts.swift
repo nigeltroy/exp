@@ -23,9 +23,14 @@ extension XCTestCase {
             "kTCCServicePhotos-allow-button", ["Allow Full Access", "Allow Access to All Photos"]
         )).firstMatch
 
-        XCTAssertTrue(allow.waitForExistence(timeout: 10), "iOS Photos prompt did not appear", file: file, line: line)
-        allow.tap()
-        XCTAssertTrue(allow.waitForNonExistence(timeout: 5), "iOS Photos prompt is still on screen",
-                      file: file, line: line)
+        // On a busy CI simulator the prompt has taken 12 s to show up.
+        XCTAssertTrue(allow.waitForExistence(timeout: 20), "iOS Photos prompt did not appear", file: file, line: line)
+        // A tap that lands while the prompt is still animating in is dropped, so tap again if it stays.
+        var gone = false
+        for _ in 0..<3 where !gone {
+            if allow.exists { allow.tap() }
+            gone = allow.waitForNonExistence(timeout: 4)
+        }
+        XCTAssertTrue(gone, "iOS Photos prompt is still on screen", file: file, line: line)
     }
 }

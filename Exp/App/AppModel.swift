@@ -164,7 +164,9 @@ final class AppModel {
     /// Reads everything the share extension queued while the app was closed.
     func importSharedItems() async {
         guard !isImportingShares else { return }
-        let items = ShareInbox.pending()
+        let records = DefaultsShareRecordStore()
+        // Items waiting out the hour, or given up on after 3 tries, aren't read now, so they don't show as importing.
+        let items = ShareImportLoop.due(ShareInbox.pending(), store: records)
         guard !items.isEmpty else { return }
         isImportingShares = true
         importingCount = items.count
@@ -174,30 +176,34 @@ final class AppModel {
         }
 
         let context = container.mainContext
-        for item in items {
-            do {
-                if let data = ShareInbox.imageData(for: item), let image = UIImage(data: data) {
-                    _ = try await pipeline.process(
-                        image: image,
-                        source: .shared,
-                        capturedAt: item.createdAt,
-                        sharedText: item.text,
-                        url: item.url,
-                        nearby: location.lastLocation,
-                        skipPrefilter: true,
-                        into: context
-                    )
-                } else {
-                    _ = try await pipeline.process(sharedText: item.text, url: item.url, nearby: location.lastLocation, into: context)
+        await ShareImportLoop.run(
+            items,
+            store: records,
+            read: { (item: ShareInbox.Item) in
+                do {
+                    if let data = ShareInbox.imageData(for: item), let image = UIImage(data: data) {
+                        _ = try await pipeline.process(
+                            image: image,
+                            source: .shared,
+                            capturedAt: item.createdAt,
+                            sharedText: item.text,
+                            url: item.url,
+                            nearby: location.lastLocation,
+                            skipPrefilter: true,
+                            into: context
+                        )
+                    } else {
+                        _ = try await pipeline.process(sharedText: item.text, url: item.url, nearby: location.lastLocation, into: context)
+                    }
+                } catch ExtractionError.modelUnavailable {
+                    throw ShareImportLoop.ReadError.modelUnavailable
+                } catch {
+                    throw ShareImportLoop.ReadError.failed(ScanFailure(error))
                 }
-                ShareInbox.remove(item)
-            } catch ExtractionError.modelUnavailable {
-                break // Keep the rest queued until the model is ready.
-            } catch {
-                ShareInbox.remove(item) // Unreadable: don't retry forever.
-            }
-            importingCount -= 1
-        }
+            },
+            remove: { ShareInbox.remove($0) },
+            onHandled: { importingCount -= 1 }
+        )
     }
 }
 
