@@ -11,7 +11,7 @@ struct PhotoViewer: View {
     var startIndex: Int = 0
     /// The experience whose detail opened the viewer ("Viewing" in the panel).
     let current: Experience
-    /// The experiences found in a photo, by its asset ID.
+    /// The experiences found in a picture, by its group ID (`SourcePhoto.groupID`).
     var experiencesInPhoto: (String) -> [Experience] = { _ in [] }
     /// Opens another experience's detail (the viewer closes first).
     var onOpen: (Experience) -> Void = { _ in }
@@ -20,6 +20,8 @@ struct PhotoViewer: View {
     @State private var page = 0
     @State private var dragOffset: CGFloat = 0
     @State private var isZoomed = false
+    /// The experiences in the picture on screen, loaded once per page rather than on every frame.
+    @State private var inPhoto: [Experience] = []
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
@@ -54,8 +56,9 @@ struct PhotoViewer: View {
         .overlay(alignment: .bottom) {
             if inPhoto.count >= 2, !isZoomed, dragOffset == 0 {
                 ExperiencesInPhotoPanel(experiences: inPhoto, current: current) { other in
-                    dismiss()
+                    // The detail pushes `other` once the viewer has gone (see its onDismiss).
                     onOpen(other)
+                    dismiss()
                 }
                 .padding(.horizontal, 12)
                 .padding(.bottom, 34)
@@ -64,13 +67,20 @@ struct PhotoViewer: View {
         }
         .animation(.smooth(duration: 0.2), value: isZoomed)
         .statusBarHidden()
-        .onAppear { page = min(startIndex, max(photos.count - 1, 0)) }
+        .onAppear {
+            page = min(startIndex, max(photos.count - 1, 0))
+            loadInPhoto()
+        }
+        .onChange(of: page) {
+            // A new page starts at normal zoom, so the panel shows again.
+            isZoomed = false
+            loadInPhoto()
+        }
     }
 
-    /// The experiences in the photo on screen.
-    private var inPhoto: [Experience] {
-        guard photos.indices.contains(page), let assetID = photos[page].assetID else { return [] }
-        return experiencesInPhoto(assetID)
+    private func loadInPhoto() {
+        guard photos.indices.contains(page), let groupID = photos[page].groupID else { inPhoto = []; return }
+        inPhoto = experiencesInPhoto(groupID)
     }
 
     private func swipedDown(_ offset: CGFloat, _ ended: Bool) {
@@ -83,9 +93,7 @@ struct PhotoViewer: View {
 
     /// The full-size photo, or nil if it's gone or access was removed.
     static func loadOriginal(_ assetID: String?) async -> UIImage? {
-        guard let assetID,
-              let asset = PHAsset.fetchAssets(withLocalIdentifiers: [assetID], options: nil).firstObject
-        else { return nil }
+        guard let assetID, let asset = PhotoLibraryImages.asset(assetID) else { return nil }
         let options = PHImageRequestOptions()
         options.deliveryMode = .highQualityFormat
         options.isNetworkAccessAllowed = true
@@ -107,6 +115,8 @@ private struct ViewerPage: View {
     let onZoom: (Bool) -> Void
     @State private var original: UIImage?
     @State private var isMissing = false
+    /// Couldn't load it now (offline iCloud, limited access), though it may still be in the library.
+    @State private var isUnavailable = false
 
     var body: some View {
         Group {
@@ -116,13 +126,19 @@ private struct ViewerPage: View {
                 MissingPhotoPlaceholder(style: .large, cornerRadius: 0)
                     .frame(maxWidth: 358, maxHeight: 240)
                     .clipShape(.rect(cornerRadius: Radius.tile, style: .continuous))
+            } else if isUnavailable {
+                Image(systemName: "photo")
+                    .font(.system(size: 36, weight: .regular))
+                    .foregroundStyle(.white.opacity(0.5))
+                    .accessibilityLabel("Photo not available right now")
             } else {
                 ProgressView().tint(.white)
             }
         }
         .task(id: photo) {
             original = await PhotoViewer.loadOriginal(photo.assetID)
-            isMissing = original == nil && photo.thumbnail == nil
+            isMissing = original == nil && photo.thumbnail == nil && photo.assetID.map(PhotoLibraryImages.isGone) ?? true
+            isUnavailable = original == nil && photo.thumbnail == nil && !isMissing
         }
     }
 }

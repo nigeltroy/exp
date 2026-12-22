@@ -123,3 +123,15 @@ Design: canvas version 1797921980-a362, handoff `exp-design/handoffs/scanning-A-
 - **Missing photo**: when the asset is gone and there's no saved thumbnail, `MissingPhotoPlaceholder` shows the `photo.missing` template SVG on #E9EBF3 (36 pt with "Photo no longer in your library" in detail, 20 pt in To-do and Search rows). `PhotoLibraryImages` checks and caches whether an asset still exists.
 - **Merged sources**: `Experience.moreSourceAssetIDs` keeps later photos of the same experience; the detail photo pages between them with 7 pt dots.
 - **Already on your map**: a share that only matched saved experiences shows `AppModel.mergeNotice` on the Map card for 4 s, naming what was filled in (`MergedField.sentence`), with View. Merges during a scan are silent.
+
+### Several experiences per photo: review fixes
+
+- Finds from one shared picture share `Experience.sharedImageID` ("share-<inbox id>"); `firstPictureID` groups
+  "Also in this photo" and the viewer's panel for shared and library pictures alike.
+- A shared picture stays the first page: a library photo merged in later goes to `moreSourceAssetIDs`
+  (`hasSharedPicture`), so detail, viewer and "From 2 photos" agree.
+- "Photo no longer in your library" only when access is full and the asset isn't found (`PhotoLibraryImages.isGone`).
+  Nothing fetches assets while access is undecided, so no screen can bring up the iOS prompt.
+- One photo's finds are deduplicated only when name, date and address all match, so a poster's two dates stay two.
+- The viewer loads its panel once per page, resets zoom on a page change, and the detail pushes another experience
+  only after the viewer has closed.

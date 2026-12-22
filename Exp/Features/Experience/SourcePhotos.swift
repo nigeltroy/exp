@@ -8,21 +8,31 @@ enum PhotoLibraryImages {
     private static var missing: Set<String> = []
     private static var present: Set<String> = []
 
-    /// Whether the photo is still in the library (and exp. can see it). Checked once per launch.
-    static func exists(_ assetID: String) -> Bool {
-        if present.contains(assetID) { return true }
-        if missing.contains(assetID) { return false }
+    /// Whether exp. can say for sure the photo is no longer in the library: only with full access, where a
+    /// photo that isn't found was deleted. With limited or no access it may just be out of reach, and an iCloud
+    /// photo that won't download offline is still there. Never asks for access.
+    static func isGone(_ assetID: String) -> Bool {
+        guard PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized else { return false }
+        if present.contains(assetID) { return false }
+        if missing.contains(assetID) { return true }
         let found = PHAsset.fetchAssets(withLocalIdentifiers: [assetID], options: nil).firstObject != nil
         if found { present.insert(assetID) } else { missing.insert(assetID) }
-        return found
+        return !found
     }
 
-    /// A display-size copy of the photo, or nil if it's gone.
-    static func image(_ assetID: String, maxDimension: CGFloat = 1200) async -> UIImage? {
-        guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [assetID], options: nil).firstObject else {
-            missing.insert(assetID)
+    /// The asset, if exp. may look it up. With access not decided yet, a fetch could bring up the iOS prompt.
+    static func asset(_ assetID: String) -> PHAsset? {
+        switch PHPhotoLibrary.authorizationStatus(for: .readWrite) {
+        case .authorized, .limited:
+            return PHAsset.fetchAssets(withLocalIdentifiers: [assetID], options: nil).firstObject
+        default:
             return nil
         }
+    }
+
+    /// A display-size copy of the photo, or nil if it can't be loaded now.
+    static func image(_ assetID: String, maxDimension: CGFloat = 1200) async -> UIImage? {
+        guard let asset = asset(assetID) else { return nil }
         let options = PHImageRequestOptions()
         options.deliveryMode = .highQualityFormat
         options.resizeMode = .fast
@@ -40,29 +50,38 @@ enum PhotoLibraryImages {
     }
 }
 
-/// One source photo of an experience: the saved thumbnail for the first photo, else loaded from the library.
+/// One source photo of an experience: a shared picture (its saved thumbnail) or a library photo, loaded from the
+/// library, with the saved thumbnail standing in for the first.
 struct SourcePhoto: Identifiable, Hashable {
     var assetID: String?
     var thumbnail: Data?
-    var id: String { assetID ?? "thumbnail" }
+    /// Groups the experiences found in this picture: the library photo's ID or the shared picture's.
+    var groupID: String?
+    var id: String { assetID ?? groupID ?? "thumbnail" }
 
-    /// The photos of an experience, in order. Empty when it has none (shared text or a link).
+    /// The pictures of an experience, in order: a shared picture first, then library photos. Empty when it has
+    /// none (shared text or a link).
     static func all(for experience: Experience) -> [SourcePhoto] {
-        let ids = experience.sourceAssetIDs
-        if ids.isEmpty {
-            return experience.thumbnail.map { [SourcePhoto(assetID: nil, thumbnail: $0)] } ?? []
+        var pages: [SourcePhoto] = []
+        let shared = experience.hasSharedPicture
+        if shared, let thumbnail = experience.thumbnail {
+            pages.append(SourcePhoto(assetID: nil, thumbnail: thumbnail, groupID: experience.sharedImageID))
         }
-        return ids.enumerated().map { index, id in
-            SourcePhoto(assetID: id, thumbnail: index == 0 ? experience.thumbnail : nil)
+        for (index, id) in experience.sourceAssetIDs.enumerated() {
+            pages.append(SourcePhoto(assetID: id, thumbnail: !shared && index == 0 ? experience.thumbnail : nil, groupID: id))
         }
+        if pages.isEmpty, let thumbnail = experience.thumbnail {
+            pages.append(SourcePhoto(assetID: nil, thumbnail: thumbnail, groupID: nil))
+        }
+        return pages
     }
 
-    /// The asset is gone and no saved thumbnail is left.
+    /// Nothing to show: no saved thumbnail, and the photo was deleted from the library (`PhotoLibraryImages.isGone`).
     @MainActor
     var isMissing: Bool {
         guard thumbnail == nil else { return false }
         guard let assetID else { return true }
-        return !PhotoLibraryImages.exists(assetID)
+        return PhotoLibraryImages.isGone(assetID)
     }
 }
 
@@ -137,7 +156,8 @@ struct SourcePhotoImage: View {
                 isMissing = true
             } else if let assetID = photo.assetID {
                 loaded = await PhotoLibraryImages.image(assetID)
-                isMissing = loaded == nil
+                // Not loading (offline iCloud, limited access) isn't the same as deleted.
+                isMissing = loaded == nil && PhotoLibraryImages.isGone(assetID)
             }
         }
     }
@@ -170,7 +190,6 @@ extension Color {
     /// The `photo.missing` icon (#6E7499).
     static let missingPhotoIcon = Color(hex: 0x6E7499)
     /// Chevrons in the "Also in this photo" list (#9AA0C4).
-    static let rowChevron = Color(hex: 0x9AA0C4)
 }
 
 extension Experience {

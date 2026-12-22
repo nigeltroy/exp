@@ -71,17 +71,24 @@ nonisolated struct ExtractedExperience: Codable, Sendable, Equatable {
     /// Most experiences kept from one photo (a "10 best bakeries" screenshot gives the first five).
     static let maxPerPhoto = 5
 
-    /// The usable finds, each name once, at most `maxPerPhoto`.
+    /// The usable finds, at most `maxPerPhoto`. A find is dropped only when an earlier one has the same name, date
+    /// and address: "Jazz Night" on two dates is two experiences.
     static func usable(_ list: [ExtractedExperience]) -> [ExtractedExperience] {
-        var seen: [String] = []
         var kept: [ExtractedExperience] = []
         for item in list where item.isUsable {
-            guard !seen.contains(where: { NameMatch.isSameName($0, item.name) }) else { continue }
-            seen.append(item.name)
+            guard !kept.contains(where: { $0.isRepeat(of: item) }) else { continue }
             kept.append(item)
             if kept.count == maxPerPhoto { break }
         }
         return kept
+    }
+
+    /// The same find listed twice: same name, same date and same address (blank counts as the same only as blank).
+    func isRepeat(of other: ExtractedExperience) -> Bool {
+        func clean(_ text: String?) -> String { NameMatch.normalized(text ?? "") }
+        return NameMatch.isSameName(name, other.name)
+            && clean(eventDate) == clean(other.eventDate)
+            && clean(address) == clean(other.address)
     }
 }
 

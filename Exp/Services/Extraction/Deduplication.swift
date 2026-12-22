@@ -239,15 +239,18 @@ enum DuplicateFinder {
             existing.eventDate = date
             filled.append(.date)
         }
+        // Before the thumbnail is filled in: whether the existing one's first picture was shared decides where the
+        // new library photo goes.
+        if let photo = new.sourceAssetID {
+            existing.addSourcePhoto(photo)
+        }
         if existing.thumbnail == nil, let thumbnail = new.thumbnail {
             existing.thumbnail = thumbnail
+            if existing.sharedImageID == nil, existing.sourceAssetID == nil { existing.sharedImageID = new.sharedImageID }
             filled.append(.photo)
         }
         if existing.featurePrint == nil { existing.featurePrint = new.featurePrint }
         if existing.sourceURL == nil { existing.sourceURL = new.sourceURL }
-        if let photo = new.sourceAssetID {
-            existing.addSourcePhoto(photo)
-        }
         return filled
     }
 }

@@ -17,6 +17,21 @@ struct ExtractionParsingTests {
         #expect(results.count == 2)
         #expect(results.allSatisfy(\.isUsable))
         #expect(results[0].name == "Hay")
+        #expect(results[0].resolvedCategory == .furniture)
+        #expect(results[0].parsedEventDate == nil)
+        #expect(results[0].address.nilIfEmpty == nil)
+        #expect(results[1].address == "1012 Queen St E")
+    }
+
+    /// A poster with one name on two dates is two experiences; the same name, date and address twice is one.
+    @Test func keepsTheSameNameOnDifferentDates() {
+        func item(_ date: String, _ address: String = "") -> ExtractedExperience {
+            ExtractedExperience(isExperience: true, name: "Jazz Night", summary: "", category: "concert",
+                                address: address, openingHours: "", eventDate: date)
+        }
+        #expect(ExtractedExperience.usable([item("2027-01-09"), item("2027-01-16")]).count == 2)
+        #expect(ExtractedExperience.usable([item("2027-01-09", "Rex"), item("2027-01-09", "Rex")]).count == 1)
+        #expect(ExtractedExperience.usable([item("2027-01-09", "Rex"), item("2027-01-09", "Massey Hall")]).count == 2)
     }
 
     @Test func decodesAnEmptyList() throws {

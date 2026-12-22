@@ -52,6 +52,7 @@ final class ExperiencePipeline {
         image: UIImage,
         source: ExperienceSource,
         assetID: String? = nil,
+        sharedImageID: String? = nil,
         capturedAt: Date? = nil,
         assetLocation: CLLocation? = nil,
         sharedText: String? = nil,
@@ -97,6 +98,7 @@ final class ExperiencePipeline {
             )
             experience.placeID = place?.identifier
             experience.featurePrint = featurePrint
+            experience.sharedImageID = sharedImageID
             outcome.finds.append(try save(experience, into: context))
         }
         return outcome

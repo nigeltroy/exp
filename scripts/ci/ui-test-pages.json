@@ -13,6 +13,7 @@
     "ExperienceUITests/testPastEventsAreHiddenByDefaultOnEveryTab": ["TodoTab", "SearchTab"],
     "ExperienceUITests/testDetailUsesGeneralCategoryAndExploredWording": ["TodoTab", "ExperienceDetailView"],
     "ExperienceUITests/testPhotoOpensFullScreen": ["TodoTab", "ExperienceDetailView", "PhotoViewer"],
+    "ExperienceUITests/testOpeningAnotherExperienceFromThePhotoViewer": ["TodoTab", "ExperienceDetailView", "PhotoViewer"],
 
     "SettingsUITests/testResetConfirmationIsAnchoredToResetButton": ["SettingsTab"],
     "SettingsUITests/testDigestSubRowsAreCompact": ["SettingsTab"],

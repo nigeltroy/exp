@@ -205,6 +205,7 @@ final class AppModel {
                     let outcome = try await pipeline.process(
                         image: image,
                         source: .shared,
+                        sharedImageID: "share-\(item.id.uuidString)",
                         capturedAt: item.createdAt,
                         sharedText: item.text,
                         url: item.url,
@@ -252,6 +253,13 @@ extension AppModel {
         context.insert(Experience(name: "Winter Night Market", summary: "Night market", category: .market,
                                   coordinate: .init(latitude: 43.6505, longitude: -79.3592),
                                   eventDate: Date.now.addingTimeInterval(10 * day), source: .shared))
+        // Two finds from one shared picture ("Also in this photo").
+        for (name, summary) in [("Hollow Oak", "Furniture store"), ("Bread & Butter", "Bakery")] {
+            let find = Experience(name: name, summary: summary, category: name == "Hollow Oak" ? .furniture : .cafe,
+                                  source: .shared, thumbnail: swatch)
+            find.sharedImageID = "share-uitest"
+            context.insert(find)
+        }
         try? context.save()
     }
 }

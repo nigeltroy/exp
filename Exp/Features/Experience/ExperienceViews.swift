@@ -41,7 +41,7 @@ struct ExperienceRow: View {
                         .offset(x: 4, y: 4)
                 }
                 .accessibilityHidden(true)
-        } else if let assetID = experience.sourceAssetID, !PhotoLibraryImages.exists(assetID) {
+        } else if let assetID = experience.sourceAssetID, PhotoLibraryImages.isGone(assetID) {
             // Found in a photo that's since gone from the library.
             MissingPhotoPlaceholder(style: .small, cornerRadius: Radius.iconTile)
                 .frame(width: 48, height: 48)
@@ -84,19 +84,22 @@ struct ExperienceDetailView: View {
     @State private var photoPage = 0
     /// Another experience picked in the photo viewer's panel.
     @State private var openFromViewer: Experience?
+    /// Picked in the viewer's panel; opened once the viewer has closed.
+    @State private var pendingOpen: Experience?
 
     private var photos: [SourcePhoto] { SourcePhoto.all(for: experience) }
 
-    /// The other experiences found in the same photo as this one (its first source photo).
+    /// The other experiences found in the same picture as this one (its first picture, from the library or shared).
     private var companions: [Experience] {
-        guard let assetID = experience.sourceAssetID else { return [] }
-        return firstFoundIn(assetID).filter { $0.id != experience.id }
+        guard let pictureID = experience.firstPictureID else { return [] }
+        return firstFoundIn(pictureID).filter { $0.id != experience.id }
     }
 
-    /// Experiences first found in a photo, in the order they were saved.
-    private func firstFoundIn(_ assetID: String) -> [Experience] {
+    /// Experiences first found in a picture, in the order they were saved.
+    private func firstFoundIn(_ pictureID: String) -> [Experience] {
+        let key: String? = pictureID
         let descriptor = FetchDescriptor<Experience>(
-            predicate: #Predicate { $0.sourceAssetID == assetID },
+            predicate: #Predicate { $0.sourceAssetID == key || $0.sharedImageID == key },
             sortBy: [SortDescriptor(\.createdAt)]
         )
         return (try? context.fetch(descriptor)) ?? []
@@ -185,13 +188,19 @@ struct ExperienceDetailView: View {
                         .frame(maxWidth: .infinity)
                         .listRowInsets(EdgeInsets())
                         .listRowBackground(Color.clear)
-                        .fullScreenCover(isPresented: $showPhoto) {
+                        .fullScreenCover(isPresented: $showPhoto, onDismiss: {
+                            // Push only after the viewer is gone, or the push can be dropped.
+                            if let other = pendingOpen {
+                                pendingOpen = nil
+                                openFromViewer = other
+                            }
+                        }) {
                             PhotoViewer(
                                 photos: photos,
                                 startIndex: photoPage,
                                 current: experience,
                                 experiencesInPhoto: experiencesInPhoto(_:),
-                                onOpen: { other in openFromViewer = other }
+                                onOpen: { other in pendingOpen = other }
                             )
                         }
                 }
@@ -228,7 +237,7 @@ struct ExperienceDetailView: View {
                     }
                 }
                 LabeledContent("Found", value: Experience.foundLabel(source: experience.source,
-                                                                    photoCount: experience.sourceAssetIDs.count,
+                                                                    photoCount: max(photos.count, 1),
                                                                     foundInPhoto: companions.count + 1))
             }
             Section {
