@@ -52,6 +52,8 @@ final class CostUITests: XCTestCase {
         let app = launch(["-uitest.mapCard", "paused"])
         app.tabBars.buttons["Map"].tap()
         XCTAssertTrue(app.buttons["map.paused.limit"].waitForExistence(timeout: 8), "The Map shows the paused card")
+        let waiting = app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH '1 shared item is left'")).firstMatch
+        XCTAssertTrue(waiting.exists, "The seeded shared link is the one item waiting")
         attach(app, "Map – paused at the limit")
     }
 
