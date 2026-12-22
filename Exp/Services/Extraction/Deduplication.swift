@@ -65,6 +65,10 @@ nonisolated enum NameMatch {
         if x.isEmpty || y.isEmpty {
             return !words(a).isEmpty && words(a).sorted() == words(b).sorted()
         }
+        // Every word matches the other name's, allowing a misread letter: "Corduroy Loungue" is "Corduroy
+        // Lounge" even though the misspelt kind word counts as distinctive.
+        let all = (words(a), words(b))
+        if covers(all.0, all.1) && covers(all.1, all.0) { return true }
         return covers(x, y) && covers(y, x) && !kindsConflict(a, b)
     }
 

@@ -37,11 +37,14 @@ nonisolated struct PhotoLocationIndex: Sendable {
         return CLLocation(latitude: coordinates[best].latitude, longitude: coordinates[best].longitude)
     }
 
-    /// Built from the assets being scanned (and any others in the same range that have a location).
-    static func build(from assets: [PHAsset]) -> PhotoLocationIndex {
-        PhotoLocationIndex(assets.compactMap { asset in
-            guard let date = asset.creationDate, let location = asset.location else { return nil }
-            return (date, location.coordinate)
-        })
+    /// Built from the assets being scanned. Only each geotagged photo's date and coordinate are kept, so even
+    /// a large library costs a few hundred kilobytes.
+    static func build(from assets: PHFetchResult<PHAsset>) -> PhotoLocationIndex {
+        var entries: [(date: Date, coordinate: CLLocationCoordinate2D)] = []
+        assets.enumerateObjects { asset, _, _ in
+            guard let date = asset.creationDate, let location = asset.location else { return }
+            entries.append((date, location.coordinate))
+        }
+        return PhotoLocationIndex(entries)
     }
 }

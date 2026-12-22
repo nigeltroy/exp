@@ -64,7 +64,7 @@ nonisolated enum CalendarAccess: Equatable, Sendable {
 final class PermissionCenter {
     private(set) var photos = PermissionCenter.currentPhotoAccess()
     private(set) var calendar = CalendarAccess(EKEventStore.authorizationStatus(for: .event))
-    private(set) var notifications: NotificationAccess = .notDetermined
+    private(set) var notifications: NotificationAccess = PermissionCenter.uitestNotificationsGranted ? .granted : .notDetermined
 
     let eventStore = EKEventStore()
     /// Calendar accounts on the iPhone that could be Google (CalDAV, not iCloud). Needs calendar access.
@@ -77,9 +77,17 @@ final class PermissionCenter {
         refreshCalendarSources()
         let settings = await UNUserNotificationCenter.current().notificationSettings()
         notifications = NotificationAccess(settings.authorizationStatus)
+        if Self.uitestNotificationsGranted { notifications = .granted }
+    }
+
+    /// UI tests: iOS's notification prompt can't be answered reliably in cloned simulators, so
+    /// `-uitest.notificationsGranted YES` treats notifications as allowed from launch, before the first
+    /// `refresh()` finishes, and a request never shows the prompt.
+    private static var uitestNotificationsGranted: Bool {
         #if DEBUG
-        // UI tests: iOS's notification prompt can't be answered reliably in cloned simulators.
-        if UserDefaults.standard.bool(forKey: "uitest.notificationsGranted") { notifications = .granted }
+        UserDefaults.standard.bool(forKey: "uitest.notificationsGranted")
+        #else
+        false
         #endif
     }
 
@@ -115,6 +123,10 @@ final class PermissionCenter {
     /// Shows the iOS notification prompt ("Turn on reminders" on step 4).
     @discardableResult
     func requestNotifications() async -> Bool {
+        if Self.uitestNotificationsGranted {
+            notifications = .granted
+            return true
+        }
         let granted = (try? await UNUserNotificationCenter.current()
             .requestAuthorization(options: [.alert, .sound, .badge])) ?? false
         notifications = granted ? .granted : .denied
