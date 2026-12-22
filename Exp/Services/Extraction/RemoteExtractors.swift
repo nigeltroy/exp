@@ -26,7 +26,7 @@ nonisolated enum ProviderHTTP {
         let (data, response) = try await session.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else {
-            throw ExtractionError.badResponse("HTTP \(status): \(String(data: data, encoding: .utf8) ?? "")")
+            throw ExtractionError.providerHTTP(status: status, body: String(data: data, encoding: .utf8) ?? "")
         }
         guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw ExtractionError.badResponse("Not a JSON object")

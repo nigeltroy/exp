@@ -33,6 +33,8 @@ final class PhotoScanner: NSObject, PHPhotoLibraryChangeObserver {
     @ObservationIgnored private var pipeline: ExperiencePipeline?
     @ObservationIgnored private var locationProvider: () -> CLLocation? = { nil }
     @ObservationIgnored private var isObservingLibrary = false
+    /// Set when a retry is asked for mid-scan, so photos the run has already passed get read in another pass.
+    @ObservationIgnored private var needsAnotherPass = false
     /// The user's Photos source switch (Preferences.photosEnabled). Off means no scanning, even with access.
     @ObservationIgnored var isEnabled: () -> Bool = { true }
     /// Settings › Home location, for photos with no location of their own or borrowed.
@@ -42,7 +44,7 @@ final class PhotoScanner: NSObject, PHPhotoLibraryChangeObserver {
 
     var progress: Double {
         guard totalCount > 0 else { return phase == .finished ? 1 : 0 }
-        return Double(processedCount) / Double(totalCount)
+        return min(1, Double(processedCount) / Double(totalCount))
     }
 
     var isScanning: Bool { phase == .scanning }
@@ -65,7 +67,10 @@ final class PhotoScanner: NSObject, PHPhotoLibraryChangeObserver {
         observeLibraryIfNeeded()
 
         task = Task { [weak self] in
-            await self?.run(container: container, pipeline: pipeline)
+            repeat {
+                self?.needsAnotherPass = false
+                await self?.run(container: container, pipeline: pipeline)
+            } while self?.needsAnotherPass == true && !Task.isCancelled
             self?.task = nil
         }
     }
@@ -89,12 +94,18 @@ final class PhotoScanner: NSObject, PHPhotoLibraryChangeObserver {
 
         refreshFailedCount()
         totalCount = assets.count
-        processedCount = 0
+        // Photos settled on earlier runs. Rows for photos now outside the date range are counted too, so
+        // this can run slightly ahead; `progress` is capped at 1 and the count is set exactly at the end.
+        processedCount = min(Self.settledCount(in: context), assets.count)
         foundCount = 0
         phase = .scanning
 
+        var streak = FailureStreak()
+        var stoppedEarly = false
         var offset = 0
         batches: while offset < assets.count {
+            // Lets the UI and other work run between batches, even when a batch is all already-read photos.
+            await Task.yield()
             let end = min(offset + Self.batchSize, assets.count)
             let batch = assets.objects(at: IndexSet(integersIn: offset..<end))
             offset = end
@@ -104,27 +115,40 @@ final class PhotoScanner: NSObject, PHPhotoLibraryChangeObserver {
             for asset in batch {
                 if Task.isCancelled { break batches }
                 let record = records[asset.localIdentifier]
-                // Read already, or failed `ScanRetryPolicy.maxAttempts` times: counted as done, not read again.
-                if let record, !record.needsReading {
-                    processedCount += 1
-                    continue
-                }
+                // Read already, given up on, or failed too recently to try again yet.
+                if let record, !record.needsReading() { continue }
                 currentDate = asset.creationDate
 
-                switch await read(asset, locations: locations, pipeline: pipeline, context: context) {
+                let result = await read(asset, locations: locations, pipeline: pipeline, context: context)
+                if Task.isCancelled { break batches }  // Whatever the photo in progress threw, it isn't its fault.
+
+                switch result {
                 case .read(let found):
+                    commit(streak.takeConfirmed(), context: context)
                     if let record {
                         record.recordSuccess(foundExperience: found)
                     } else {
                         context.insert(ScannedPhoto(localIdentifier: asset.localIdentifier, foundExperience: found))
                     }
                     if found { foundCount += 1 }
-                case .failed(let message):
-                    // Network, provider or decoding failure: counted, and retried on a later run until the limit.
-                    if let record {
-                        record.recordFailure(message)
-                    } else {
-                        context.insert(ScannedPhoto(failedLocalIdentifier: asset.localIdentifier, error: message))
+                    processedCount += 1
+                case .failed(let message, let kind):
+                    switch kind {
+                    case .cancelled:
+                        stoppedEarly = true
+                        break batches
+                    case .transient:
+                        // Offline, rate limited or timed out: the next photos would fail the same way. Stop
+                        // without counting a try; a later run (next launch, foreground or library change) resumes.
+                        stoppedEarly = true
+                        break batches
+                    case .counted:
+                        if streak.failed(asset.localIdentifier, message: message) == .outage {
+                            // Several photos in a row failed: more likely an outage than these photos. Drop the
+                            // uncounted streak and stop.
+                            stoppedEarly = true
+                            break batches
+                        }
                     }
                 case .modelUnavailable:
                     // Not counted against the photo: it gets another go once the model is ready.
@@ -133,27 +157,48 @@ final class PhotoScanner: NSObject, PHPhotoLibraryChangeObserver {
                     return
                 }
                 try? context.save()
-                processedCount += 1
             }
         }
 
-        if !Task.isCancelled {
+        if !stoppedEarly && !Task.isCancelled {
+            // Reached the end: failures that weren't part of an outage count now.
+            commit(streak.takeConfirmed(), context: context)
+            try? context.save()
             phase = .finished
             currentDate = nil
+            processedCount = assets.count - pendingRetryCount(in: context, limitedTo: assets.count)
+        } else {
+            try? context.save()
+            if phase == .scanning { phase = .idle }
         }
         refreshFailedCount()
     }
 
+    /// Records the failures a streak confirmed as the photos' own (not an outage).
+    private func commit(_ failures: [FailureStreak.Failure], context: ModelContext) {
+        let records = Self.records(for: failures.map(\.localIdentifier), in: context)
+        for failure in failures {
+            if let record = records[failure.localIdentifier] {
+                record.recordFailure(failure.message)
+            } else {
+                context.insert(ScannedPhoto(failedLocalIdentifier: failure.localIdentifier, error: failure.message))
+            }
+            processedCount += 1
+        }
+    }
+
     private enum ReadResult {
         case read(found: Bool)
-        case failed(String)
+        case failed(String, ScanFailure)
         case modelUnavailable
     }
 
     private func read(_ asset: PHAsset, locations: PhotoLocationIndex, pipeline: ExperiencePipeline, context: ModelContext) async -> ReadResult {
-        guard let image = await Self.loadImage(for: asset) else {
-            // iCloud download failed or the photo can't be decoded.
-            return .failed("The photo couldn't be loaded")
+        let (image, loadError) = await Self.loadImage(for: asset)
+        guard let image else {
+            // iCloud download failed (often offline) or the photo can't be decoded.
+            return .failed("The photo couldn't be loaded" + (loadError.map { ": \($0)" } ?? ""),
+                           loadError.map { ScanFailure($0) } ?? .counted)
         }
         do {
             let outcome = try await pipeline.process(
@@ -172,15 +217,30 @@ final class PhotoScanner: NSObject, PHPhotoLibraryChangeObserver {
         } catch ExtractionError.modelUnavailable {
             return .modelUnavailable
         } catch {
-            return .failed(String(describing: error))
+            return .failed(String(describing: error), ScanFailure(error))
         }
     }
 
     /// Checkpoint rows for one batch only, keyed by asset ID.
     private static func records(for identifiers: [String], in context: ModelContext) -> [String: ScannedPhoto] {
+        guard !identifiers.isEmpty else { return [:] }
         let descriptor = FetchDescriptor<ScannedPhoto>(predicate: #Predicate { identifiers.contains($0.localIdentifier) })
         let rows = (try? context.fetch(descriptor)) ?? []
         return Dictionary(rows.map { ($0.localIdentifier, $0) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    /// Rows that won't be read again automatically: read, or failed `maxAttempts` times.
+    private static func settledCount(in context: ModelContext) -> Int {
+        let limit = ScanRetryPolicy.maxAttempts
+        let descriptor = FetchDescriptor<ScannedPhoto>(predicate: #Predicate { $0.isFinished || $0.failedAttempts >= limit })
+        return (try? context.fetchCount(descriptor)) ?? 0
+    }
+
+    /// Failed photos still due another automatic try, so the finished bar doesn't claim them.
+    private func pendingRetryCount(in context: ModelContext, limitedTo total: Int) -> Int {
+        let limit = ScanRetryPolicy.maxAttempts
+        let descriptor = FetchDescriptor<ScannedPhoto>(predicate: #Predicate { !$0.isFinished && $0.failedAttempts < limit })
+        return min((try? context.fetchCount(descriptor)) ?? 0, total)
     }
 
     // MARK: Photos that failed
@@ -201,10 +261,11 @@ final class PhotoScanner: NSObject, PHPhotoLibraryChangeObserver {
         let descriptor = FetchDescriptor<ScannedPhoto>(predicate: #Predicate { !$0.isFinished })
         for record in (try? context.fetch(descriptor)) ?? [] where identifiers?.contains(record.localIdentifier) ?? true {
             record.failedAttempts = 0
+            record.scannedAt = .distantPast  // No waiting: the person asked for it.
         }
         try? context.save()
         refreshFailedCount()
-        start()
+        if task != nil { needsAnotherPass = true } else { start() }
     }
 
     /// Images from the last 12 months, newest first, as a lazy fetch result. Limited access returns only the
@@ -218,7 +279,8 @@ final class PhotoScanner: NSObject, PHPhotoLibraryChangeObserver {
         return PHAsset.fetchAssets(with: .image, options: options)
     }
 
-    private nonisolated static func loadImage(for asset: PHAsset) async -> UIImage? {
+    /// The photo at up to 1600 px, downloading it from iCloud if needed, or the error PhotoKit gave.
+    private nonisolated static func loadImage(for asset: PHAsset) async -> (UIImage?, NSError?) {
         let options = PHImageRequestOptions()
         options.deliveryMode = .highQualityFormat
         options.resizeMode = .fast
@@ -230,9 +292,9 @@ final class PhotoScanner: NSObject, PHPhotoLibraryChangeObserver {
                 targetSize: CGSize(width: 1600, height: 1600),
                 contentMode: .aspectFit,
                 options: options
-            ) { image, _ in
+            ) { image, info in
                 // With .highQualityFormat the handler is called exactly once.
-                continuation.resume(returning: image)
+                continuation.resume(returning: (image, info?[PHImageErrorKey] as? NSError))
             }
         }
     }

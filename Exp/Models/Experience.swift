@@ -119,8 +119,10 @@ final class ScannedPhoto {
         self.lastError = error
     }
 
-    /// Whether the automatic scan should read this photo again.
-    var needsReading: Bool { ScanRetryPolicy.shouldRead(isFinished: isFinished, failedAttempts: failedAttempts) }
+    /// Whether the automatic scan should read this photo (again) now.
+    func needsReading(now: Date = .now) -> Bool {
+        ScanRetryPolicy.shouldRead(isFinished: isFinished, failedAttempts: failedAttempts, lastTried: scannedAt, now: now)
+    }
 
     func recordSuccess(foundExperience found: Bool) {
         isFinished = true
@@ -133,16 +135,6 @@ final class ScannedPhoto {
         failedAttempts += 1
         lastError = error
         scannedAt = .now
-    }
-}
-
-/// How often the automatic scan retries a photo that failed to be read.
-nonisolated enum ScanRetryPolicy {
-    /// Tries before the scanner gives up on a photo until the person asks to retry.
-    static let maxAttempts = 3
-
-    static func shouldRead(isFinished: Bool, failedAttempts: Int) -> Bool {
-        !isFinished && failedAttempts < maxAttempts
     }
 }
 
