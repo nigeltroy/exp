@@ -141,7 +141,8 @@ final class PhotoTaggingUITests: XCTestCase {
         attach(app, "Export – share sheet")
         // Closing it without sharing leaves the photo not shared yet.
         let close = app.buttons["Close"].firstMatch
-        if close.exists { close.tap() } else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.05)).tap() }
+        // iOS 27 shows it as a popup without Close: tap outside it.
+        if close.exists { close.tap() } else { app.descendants(matching: .any)["PopoverDismissRegion"].firstMatch.tap() }
         XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Not shared yet (1)"].waitForExistence(timeout: 3))
     }
@@ -185,7 +186,8 @@ final class PhotoTaggingUITests: XCTestCase {
     private func tapFilter(_ name: String, in app: XCUIApplication, swipe: (XCUIElement) -> Void) {
         let chip = app.buttons["tagPhotos.filter.\(name)"]
         for _ in 0..<4 where !(chip.exists && app.frame.contains(chip.frame)) {
-            swipe(app.scrollViews.containing(.button, identifier: "tagPhotos.filter.nothingFound").firstMatch)
+            // Swipe on a chip: the scroll view reaches up under the navigation bar, which would take a swipe at its middle.
+            swipe(app.buttons["tagPhotos.filter.nothingFound"])
         }
         chip.tap()
     }
