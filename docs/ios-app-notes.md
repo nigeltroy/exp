@@ -1,6 +1,6 @@
 # exp. for iOS
 
-Native SwiftUI app built from the `exp-design` package (onboarding, tabs, Settings, FAQ) and its implementation spec. iPhone only, iOS 26 minimum, no account, no backend.
+Native SwiftUI app built from the `exp-design` package (onboarding, tabs, Settings, FAQ) and its implementation spec. iPhone only, iOS 27 minimum, no account, no backend.
 
 ## Open and run
 
@@ -36,7 +36,7 @@ The project uses Xcode's folder-synchronised groups, so new files dropped into `
 - **Calendar**: EventKit full access, asked when the Calendar card or toggle is turned on. Used for "You're free after 5" in the morning digest.
 - **Notifications**: the morning digest (7 to 10 AM) and weekly digest (Fri, Sat, Sun or Mon, at the morning time) are planned as dated notifications for the week ahead, so each one can name what's on. They're re-planned when experiences or settings change and by a daily refresh task. A day with nothing on gets no morning digest.
 - **Nearby nudges**: When In Use on step 5. `CLMonitor` watches 150 m circles around the 20 closest open experiences. The first time a nudge is due with only When In Use, exp. asks for Always.
-- **Tabs**: native `TabView` with the iOS 26 Liquid Glass bar. Search uses the search tab role, so it sits as the round button on the right with the field at the bottom. The Map uses glass for the wordmark pill and locate button.
+- **Tabs**: native `TabView` with the iOS 27 Liquid Glass bar. Search uses the search tab role, so it sits as the round button on the right with the field at the bottom. The Map uses glass for the wordmark pill and locate button.
 - **Settings**: every permission from onboarding, digest time and day pickers (tap the row title), provider and keys, Privacy and FAQ, version footer.
 
 ## Decisions and open items
@@ -91,6 +91,20 @@ Patterned on Nike's and Pillow's onboarding flows on Mobbin, where the chrome st
 - The old step fades out in place in 0.12 s. The new title, then the sheet content, slide 36 pt in from the direction of travel (`.onboardingEntrance`). With Reduce Motion on, they only fade.
 - The steps have explicit zIndex values. Without them, SwiftUI drew the leaving step behind the background, so it vanished instead of fading.
 - Fix (Dec 20): the shared sheet now moves with `.offset`, not `.padding`. Padding it off screen on Welcome and "You're set" made the stack taller than the screen and pushed the bottom button under the home indicator on steps 1 and 6. `OnboardingLayoutUITests` checks that the button ends above the home indicator. Debug builds accept `-uitest.onboardingStep N` to open onboarding at a given step.
+
+### iOS 27 minimum and on-device image reading (Dec 22)
+- The deployment target is iOS 27.0 (app and share extension), so the `#available(iOS 27, *)` branch for the search tab role is gone.
+- `AppleExtractor` now passes the photo to Apple's on-device model as an `Attachment` (Foundation Models multimodal prompting), alongside the Vision text and labels, with greedy sampling. Errors use the iOS 27 types (`AppleFailure`): context too long, guardrail, refusal, unsupported language, capability or content retry once on the text alone, then skip the photo. Rate limits and timeouts are rethrown, and the scanner treats them as an outage (see below). `SystemLanguageModel.Error.assetsUnavailable` becomes `ExtractionError.modelUnavailable`, which pauses the scan and keeps shared items queued.
+- The shared extraction instructions ask every model to look at the photo itself (storefronts, signs, logos, menus, posters), not only the text read from it.
+
+### Scan batches and retry limit (Dec 22)
+- `PhotoScanner` keeps the library as a lazy `PHFetchResult` and works through it in batches of 50: only that batch's `PHAsset`s and `ScannedPhoto` rows are in memory (`SwiftDataScanStore`), instead of every asset and every checkpoint ID. It yields between batches. `PhotoLocationIndex` keeps only dates and coordinates of geotagged photos.
+- The per-photo rules live in `ScanPass` (`Services/Scanning/ScanRetry.swift`), apart from PhotoKit, so they're unit-tested over several simulated runs. `ScannedPhoto` stores its `PhotoRecord`: `isFinished`, `failedAttempts`, `interruptions`, `lastError` (defaults keep earlier rows as read).
+- A photo that fails counts one try and is retried on a later scan at least an hour later (`ScanRetryPolicy.retryDelay`), up to `maxAttempts` (3). After that it's skipped until `PhotoScanner.retryFailed()` is called; `failedCount` counts those photos. The retry UI follows design review.
+- Failures that aren't the photo's fault (`ScanFailure`): cancelling records nothing, and a read that finished as the scan was cancelled is still recorded. No internet for the provider stops the run without recording anything. An iCloud-only photo that can't download (any network error from PhotoKit, `ScanFailure.imageLoad`) is skipped for this run while local photos are still read; the run then ends paused rather than finished, and those photos stay out of the progress count. A provider 401/403, or Gemini's 400 `API_KEY_INVALID` (`keyRejected`), stops the scan like "model unavailable"; a message for a rejected key needs design. Rate limits, timeouts and provider 408/429/5xx stop the run and give that photo an interruption; three counted failures in a row (`FailureStreak`) are treated as an outage the same way. A photo that has stopped `maxInterruptions` (3) runs counts a try instead, so the scan moves past it.
+- After a pause the scanner resumes by itself after the rate limit's reset time, or after 5, 15, then 60 minutes while passes keep reading nothing (`pauseDelay(afterFruitlessPasses:)`), back to 5 once a photo is read. A retry asked for during a run that then pauses goes ahead at once. Any `start()` before then (foreground, background task, new photos) resumes it at once, except that automatic starts wait out a rate limit's reset time (`ScanResumePolicy`); `retryFailed()` never waits.
+- `retryFailed()` during a scan queues another pass, so photos the run already passed are read too.
+- Progress starts from the photos settled on earlier runs and is set exactly when the scan finishes.
 
 ### Duplicates and stricter place matching (Dec 22)
 - **Names** (`NameMatch`): compared by their distinctive words, after dropping case, accents, punctuation, "&"/"and", filler ("Co.", "Inc."), function words ("of", "at") and kind words ("Café", "Furniture", "Market", "Gallery", "Lounge", …). Long words may differ by a letter (two for 9+ letters); short words must be exact. Names whose kind words both exist and share none are different. "Hay" = "HAY Furniture" and "Corduroy" = "Corduroy Lounge", but "Pizza" ≠ "Pizza Nova", "Art Gallery of Ontario" ≠ "Art Gallery of Hamilton", "Summer Night Market" ≠ "Summer Light Market", "Hollow Oak Café" ≠ "Hollow Oak Furniture".

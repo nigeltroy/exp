@@ -1,6 +1,6 @@
 # exp.
 
-Native SwiftUI iPhone app that turns the photos, screenshots and links you save into a map of experiences to try. iPhone only, iOS 26 minimum, no account, no backend.
+Native SwiftUI iPhone app that turns the photos, screenshots and links you save into a map of experiences to try. iPhone only, iOS 27 minimum, no account, no backend.
 
 ## Open and run
 
@@ -19,7 +19,16 @@ This runs the unit tests (`ExpTests`) and UI tests (`ExpUITests`) one after anot
 
 Debug builds accept launch arguments for UI tests: `-onboarding.completed YES` skips onboarding, `-uitest.onboardingStep N` opens onboarding at step N, `-uitest.seedExperiences YES` seeds known experiences, `-uitest.notificationsGranted YES` fakes notification permission, and `-uitest.photoAccess limited|full|none` fakes the Photos access level.
 
-CI (`.github/workflows/ci.yml`) builds and runs the same tests on every pull request and on every push to `main`.
+CI (`.github/workflows/ci.yml`) runs the tests a pull request can affect, and every test on each push to `main`. The run's summary page lists what ran and why. To see what a change would run:
+
+```bash
+python3 scripts/ci/select_tests.py explain Exp/Features/Todo/TodoTab.swift
+```
+
+- **Unit tests** run when the code they use changes. Nothing to maintain.
+- In shared files such as the theme, only the declarations that changed count: a new colour runs nothing, an edited one runs the tests of the screens that use it.
+- **UI tests** run when a page they open changes, or something that page uses. `scripts/ci/ui-test-pages.json` lists the pages each UI test opens: add an entry for each new UI test (until then it runs every time), and add new screens to `pages`.
+- Changes to `Exp/App`, project settings, fonts or the CI scripts run everything. Changes that no test covers are only built, and documentation changes skip the build.
 
 ## Layout
 

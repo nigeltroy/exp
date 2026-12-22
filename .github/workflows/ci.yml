@@ -5,6 +5,8 @@ on:
     branches: [main]
   push:
     branches: [main]
+  # Run by hand, on any branch, to run every test.
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -19,8 +21,34 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          # On a pull request HEAD is the merge into main, so HEAD^1 is main and the diff is the pull request.
+          fetch-depth: 2
+
+      - name: Choose the tests these changes affect
+        # Pull requests run only the affected tests; main runs all of them, to catch anything the choice missed.
+        # This stays a step of the required job (not a job of its own): GitHub counts a skipped job as passed.
+        id: select
+        run: |
+          python3 -m unittest discover -s scripts/ci -p "test_*.py"
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            python3 scripts/ci/select_tests.py select --base HEAD^1 --args-file "$RUNNER_TEMP/only-testing.txt"
+          else
+            python3 scripts/ci/select_tests.py select --all --args-file "$RUNNER_TEMP/only-testing.txt"
+          fi
+
+      - name: Check the choice is one the steps below handle
+        # Otherwise they would all be skipped and this required check would pass.
+        env:
+          MODE: ${{ steps.select.outputs.mode }}
+        run: |
+          case "$MODE" in
+            all|some|build|skip) echo "Mode: $MODE" ;;
+            *) echo "::error::Unknown mode '$MODE' from select_tests.py"; exit 1 ;;
+          esac
 
       - name: Select the newest installed Xcode
+        if: steps.select.outputs.mode != 'skip'
         # The app needs the iOS 27 SDK (TabRole.prominent), so CI runs on GitHub's xcode-27 image.
         run: |
           ls -d /Applications/Xcode*.app
@@ -36,6 +64,7 @@ jobs:
           fi
 
       - name: Pick the newest available iPhone simulator
+        if: steps.select.outputs.mode == 'all' || steps.select.outputs.mode == 'some'
         id: sim
         run: |
           SDK=$(xcrun --sdk iphonesimulator --show-sdk-version)
@@ -65,9 +94,25 @@ jobs:
           echo "udid=$SIM_UDID" >> "$GITHUB_OUTPUT"
           xcrun simctl boot "$SIM_UDID" || true
 
-      - name: Build and run unit and UI tests
+      - name: Build only (no test covers these changes)
+        if: steps.select.outputs.mode == 'build'
+        run: |
+          xcodebuild build-for-testing \
+            -project Exp.xcodeproj \
+            -scheme Exp \
+            -destination "generic/platform=iOS Simulator" \
+            -derivedDataPath "${{ runner.temp }}/DerivedData" \
+            ARCHS=arm64 \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Build and run the chosen unit and UI tests
+        if: steps.select.outputs.mode == 'all' || steps.select.outputs.mode == 'some'
         run: |
           set -o pipefail
+          ONLY=()
+          if [ "${{ steps.select.outputs.mode }}" = "some" ]; then
+            while IFS= read -r arg; do ONLY+=("$arg"); done < "$RUNNER_TEMP/only-testing.txt"
+          fi
           xcodebuild test \
             -project Exp.xcodeproj \
             -scheme Exp \
@@ -75,16 +120,24 @@ jobs:
             -derivedDataPath "${{ runner.temp }}/DerivedData" \
             -resultBundlePath TestResults.xcresult \
             -parallel-testing-enabled NO \
+            ${ONLY[@]+"${ONLY[@]}"} \
             CODE_SIGNING_ALLOWED=NO
 
+      - name: Check that every chosen test ran
+        # xcodebuild passes without a word when a name in -only-testing matches no test.
+        if: steps.select.outputs.mode == 'all' || steps.select.outputs.mode == 'some'
+        run: |
+          xcrun xcresulttool get test-results tests --path TestResults.xcresult > "$RUNNER_TEMP/tests.json"
+          python3 scripts/ci/select_tests.py verify --args-file "$RUNNER_TEMP/only-testing.txt" < "$RUNNER_TEMP/tests.json"
+
       - name: Export UI test screenshots
-        if: always()
+        if: always() && (steps.select.outputs.mode == 'all' || steps.select.outputs.mode == 'some')
         run: |
           mkdir -p screenshots
           xcrun xcresulttool export attachments --path TestResults.xcresult --output-path screenshots || true
 
       - name: Upload test results and screenshots
-        if: always()
+        if: always() && (steps.select.outputs.mode == 'all' || steps.select.outputs.mode == 'some')
         uses: actions/upload-artifact@v4
         with:
           name: test-results
