@@ -570,7 +570,8 @@ private struct CompactMenuRow<Option: Hashable & Identifiable>: View {
         // The visible row stays a plain SubSettingRow (so its list insets and its "Time"/"Day" text are
         // unchanged); a clear Menu laid over the whole row makes all of it the tap target.
         SubSettingRow(title: title) {
-            PillLabel(text: selection[keyPath: label])
+            // The Menu below already reads the value out; don't read it twice.
+            PillLabel(text: selection[keyPath: label]).accessibilityHidden(true)
         }
         .overlay {
             Menu {
@@ -583,6 +584,9 @@ private struct CompactMenuRow<Option: Hashable & Identifiable>: View {
             .accessibilityLabel(accessibilityTitle)
             .accessibilityValue(selection[keyPath: label])
             .accessibilityIdentifier(identifier)
+            // Reach over SubSettingRow's list insets (4 pt above, 6 pt below) so the whole row is the target.
+            .padding(.top, -4)
+            .padding(.bottom, -6)
         }
     }
 }
