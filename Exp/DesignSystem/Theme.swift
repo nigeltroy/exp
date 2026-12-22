@@ -22,7 +22,7 @@ nonisolated extension Color {
     static let slate = Color(hex: 0x4B5180)
     /// Body copy on the Nearby step.
     static let slateDeep = Color(hex: 0x2B3160)
-    static let muted = Color(hex: 0x6A7099)
+    static let muted = Color(hex: 0x5F6590)
     static let headerLabel = Color(hex: 0xD9DFFF)
     static let tint = Color(hex: 0xF1F3FF)
     static let tintStrong = Color(hex: 0xE1E5FF)
@@ -31,10 +31,13 @@ nonisolated extension Color {
     static let border = Color(hex: 0xE3E6F5)
     static let disabledBackground = Color(hex: 0xF4F5F9)
     static let disabledForeground = Color(hex: 0x9AA0C4)
-    static let alertOrange = Color(hex: 0xD9400F)
+    static let alertOrange = Color(hex: 0xC2380B)
     static let accentOrange = Color(hex: 0xFF6A3D)
     static let navy = Color(hex: 0x111A66)
-    static let unselectedDot = Color(hex: 0xC9CDE6)
+    /// Unselected check dot ring (3:1 against white).
+    static let unselectedDot = Color(hex: 0x878DB3)
+    /// Neutral placeholder app tile in the You're set share illustration.
+    static let placeholderTile = Color(hex: 0xC9CDE6)
 
     // Settings icon tiles
     static let tileCalendar = Color(hex: 0xE5484D)

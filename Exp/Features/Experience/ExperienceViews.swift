@@ -268,6 +268,9 @@ struct ExperienceDetailView: View {
                 }
             }
         }
+        // Grouped background with white cards, as in Settings (design: detail and Map sheet).
+        .scrollContentBackground(.hidden)
+        .background(Color.groupedBackground)
         .tint(.cobalt)
         .navigationDestination(item: $openFromViewer) { other in
             ExperienceDetailView(experience: other)

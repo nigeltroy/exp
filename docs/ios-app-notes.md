@@ -106,6 +106,20 @@ Patterned on Nike's and Pillow's onboarding flows on Mobbin, where the chrome st
 - `retryFailed()` during a scan queues another pass, so photos the run already passed are read too.
 - Progress starts from the photos settled on earlier runs and is set exactly when the scan finishes.
 
+## Shared items survive outages
+
+- `AppModel.importSharedItems` used to delete a shared item on any error, so a share made offline, during a provider
+  outage or with a rejected key was lost. It now runs `ShareImportLoop` with `ShareImportPolicy`:
+  - Offline, iCloud, a rejected key and a cancel keep the item without using a try, however often, and stop the pass.
+  - A transient error (timeout, rate limit, provider down) stops the pass too, but the third stop on one item uses a
+    try and the pass moves on, so one item can't hold up the queue.
+  - Anything else uses a try. Tries are at least an hour apart (`ScanRetryPolicy.retryDelay`); an item tried less
+    than an hour ago is skipped and the rest are still read.
+  - A share is never deleted on failure: the inbox copy may be the only one. After the third try it stays in the inbox
+    but isn't tried automatically; the retry UI will list these to retry or delete.
+  - Items not due now are left out before counting, so the Map's "importing" card doesn't show for them.
+  - `ShareRecord` (tries, stops, last try) is kept in UserDefaults and cleared once the item is read.
+
 ### Duplicates and stricter place matching (Dec 22)
 - **Names** (`NameMatch`): compared by their distinctive words, after dropping case, accents, punctuation, "&"/"and", filler ("Co.", "Inc."), function words ("of", "at") and kind words ("Café", "Furniture", "Market", "Gallery", "Lounge", …). Long words may differ by a letter (two for 9+ letters); short words must be exact. Names whose kind words both exist and share none are different. "Hay" = "HAY Furniture" and "Corduroy" = "Corduroy Lounge", but "Pizza" ≠ "Pizza Nova", "Art Gallery of Ontario" ≠ "Art Gallery of Hamilton", "Summer Night Market" ≠ "Summer Light Market", "Hollow Oak Café" ≠ "Hollow Oak Furniture".
 - **Place matching** (`PlaceResolver`): a MapKit point of interest counts only if its name carries every word that was read, kind words included (it may add more, "… – Queen St W"), or is the same name; an exact name is preferred among the results (`NameMatch.bestResult`). Order: by name around the photo's location, then around Home; then, only when an address was read, the venue (the address up to the first comma, e.g. "Massey Hall", and only a result with that same name) around those, by name anywhere, the venue anywhere, then the street address alone. Only a place found by the experience's own name saves MapKit's identifier (`Experience.placeID`).
