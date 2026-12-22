@@ -290,7 +290,7 @@ struct PhotoTaggingTests {
         let sources = tagging.exportSources(onlyUnshared: true, reports: true, context: context)
         let photos = try jsonPhotos(sources)
         #expect(photos.count == 3)
-        func photo(where test: ([String: Any]) -> Bool) throws -> [String: Any] { try #require(photos.first(where: test)) }
+        func photo(where test: @escaping ([String: Any]) -> Bool) throws -> [String: Any] { try #require(photos.first(where: test)) }
         func you(_ photo: [String: Any]) -> [String: Any] { photo["you"] as? [String: Any] ?? [:] }
         func exp(_ photo: [String: Any]) -> [String: Any] { photo["exp"] as? [String: Any] ?? [:] }
 
