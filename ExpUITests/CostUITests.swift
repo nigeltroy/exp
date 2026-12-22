@@ -79,6 +79,26 @@ final class CostUITests: XCTestCase {
         attach(app, "Map – rescanning, with the cost so far")
     }
 
+    /// Over the limit: the longest Rescan message. With $1.22 of $5 spent, 100 photos (about $1) fit and 1,240
+    /// (about $12) don't, so only All photos gets the warning line; with 420 and 1,240 both are over.
+    func testRescanEstimatesOverTheLimit() throws {
+        for (counts, name) in [("100,1240", "Rescan photos – one choice over the limit"),
+                               ("420,1240", "Rescan photos – both over the limit")] {
+            let app = launch(["-uitest.rescanCounts", counts])
+            app.tabBars.buttons["Settings"].tap()
+            let rescan = app.buttons["settings.rescan"]
+            for _ in 0..<4 where !rescan.isHittable { app.swipeUp() }
+            rescan.tap()
+            XCTAssertTrue(app.buttons["All photos"].waitForExistence(timeout: 5), "Rescan asks which photos")
+            let warning = app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'monthly limit'")).firstMatch
+            XCTAssertTrue(warning.exists, "The message says the rescan costs more than what's left")
+            let estimate = app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'All photos: 1,240 photos'")).firstMatch
+            XCTAssertTrue(estimate.exists, "The message lists each choice's estimate")
+            attach(app, name)
+            app.terminate()
+        }
+    }
+
     private func attach(_ app: XCUIApplication, _ name: String) {
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = name

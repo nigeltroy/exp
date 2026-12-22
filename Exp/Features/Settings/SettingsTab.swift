@@ -414,6 +414,12 @@ struct SettingsTab: View {
             Button {
                 Task {
                     rescanCounts = (await scanner.rescanCount(.nothingFound), await scanner.rescanCount(.all))
+                    #if DEBUG
+                    // UI tests: `-uitest.rescanCounts "100,1240"` stands in for a library (tests keep Photos off).
+                    let seeded = (UserDefaults.standard.string(forKey: "uitest.rescanCounts") ?? "")
+                        .split(separator: ",").compactMap { Int($0) }
+                    if seeded.count == 2 { rescanCounts = (seeded[0], seeded[1]) }
+                    #endif
                     confirmRescan = true
                 }
             } label: {
