@@ -174,6 +174,13 @@ struct ScanResumeTests {
         #expect(ScanResumePolicy.mayStart(requestedByPerson: false, rateLimitedUntil: reset, now: reset))
     }
 
+    @Test func pausesGetLongerWhilePassesGetNowhere() {
+        #expect(ScanRetryPolicy.pauseDelay(afterFruitlessPasses: 1) == 5 * 60)
+        #expect(ScanRetryPolicy.pauseDelay(afterFruitlessPasses: 2) == 15 * 60)
+        #expect(ScanRetryPolicy.pauseDelay(afterFruitlessPasses: 3) == 60 * 60)
+        #expect(ScanRetryPolicy.pauseDelay(afterFruitlessPasses: 10) == 60 * 60)
+    }
+
     @Test func aRetryThePersonAskedForNeverWaits() {
         #expect(ScanResumePolicy.mayStart(requestedByPerson: true, rateLimitedUntil: now.addingTimeInterval(300), now: now))
     }
@@ -194,6 +201,9 @@ struct ScanFailureTests {
     @Test func aRejectedKeyIsNotThePhotosFault() {
         #expect(ScanFailure(ExtractionError.providerHTTP(status: 401, body: "")) == .keyRejected)
         #expect(ScanFailure(ExtractionError.providerHTTP(status: 403, body: "")) == .keyRejected)
+        // Gemini's answer to a bad key.
+        let gemini = #"{"error":{"code":400,"message":"API key not valid.","status":"INVALID_ARGUMENT","details":[{"reason":"API_KEY_INVALID"}]}}"#
+        #expect(ScanFailure(ExtractionError.providerHTTP(status: 400, body: gemini)) == .keyRejected)
     }
 
     @Test func cancellationIsNotCounted() {

@@ -39,6 +39,9 @@ final class PhotoScanner: NSObject, PHPhotoLibraryChangeObserver {
     @ObservationIgnored private var resumeTask: Task<Void, Never>?
     /// A rate limit's reset time: automatic starts wait until then.
     @ObservationIgnored private var rateLimitedUntil: Date?
+    /// Passes in a row that ended paused without reading a photo, so offline iCloud photos aren't requested
+    /// again every 5 minutes for as long as the app is open.
+    @ObservationIgnored private var fruitlessPasses = 0
     /// The user's Photos source switch (Preferences.photosEnabled). Off means no scanning, even with access.
     @ObservationIgnored var isEnabled: () -> Bool = { true }
     /// Settings › Home location, for photos with no location of their own or borrowed.
@@ -82,6 +85,8 @@ final class PhotoScanner: NSObject, PHPhotoLibraryChangeObserver {
                 self.needsAnotherPass = false
                 let stop = await self.run(container: container, pipeline: pipeline)
                 if case .paused(let until) = stop {
+                    // A retry asked for during this run goes ahead now rather than waiting out the pause.
+                    if self.needsAnotherPass { continue }
                     self.schedulePause(until: until)
                     break
                 }
@@ -92,11 +97,11 @@ final class PhotoScanner: NSObject, PHPhotoLibraryChangeObserver {
     }
 
     /// After an outage (offline, rate limit, provider down, iCloud photos that couldn't download): the scan
-    /// comes back by itself after the rate limit's reset time, or 5 minutes, so it doesn't freeze while the app
+    /// comes back by itself after the rate limit's reset time, or 5, 15 then 60 minutes, so it doesn't freeze while the app
     /// stays open. Anything that calls `start()` before then resumes it sooner (but not before a reset time).
     private func schedulePause(until: Date?) {
         rateLimitedUntil = until
-        let resumeAt = until ?? .now.addingTimeInterval(ScanRetryPolicy.pauseDelay)
+        let resumeAt = until ?? .now.addingTimeInterval(ScanRetryPolicy.pauseDelay(afterFruitlessPasses: fruitlessPasses))
         resumeTask?.cancel()
         resumeTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(max(30, resumeAt.timeIntervalSinceNow)))
@@ -176,6 +181,7 @@ final class PhotoScanner: NSObject, PHPhotoLibraryChangeObserver {
         }
         try? context.save()
         refreshFailedCount()
+        fruitlessPasses = pass.processed > 0 ? 0 : fruitlessPasses + 1
         return stop
     }
 

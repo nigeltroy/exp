@@ -11,8 +11,13 @@ nonisolated enum ScanRetryPolicy {
     /// Times a run may stop on a photo (timeout, rate limit, an apparent outage) before that photo's failure
     /// counts as a try and the scan moves past it, so one stubborn photo can't hold the scan up for good.
     static let maxInterruptions = 3
-    /// Wait before resuming after a run paused for an outage, when the error didn't say how long.
-    static let pauseDelay: TimeInterval = 5 * 60
+    /// Waits before resuming after a run paused for an outage, when the error didn't say how long: longer each
+    /// time in a row a pass gets nowhere (5, 15, then 60 minutes), back to the first after a photo is read.
+    static let pauseDelays: [TimeInterval] = [5 * 60, 15 * 60, 60 * 60]
+
+    static func pauseDelay(afterFruitlessPasses passes: Int) -> TimeInterval {
+        pauseDelays[min(max(passes, 1), pauseDelays.count) - 1]
+    }
 
     static func shouldRead(isFinished: Bool, failedAttempts: Int, lastTried: Date = .distantPast, now: Date = .now) -> Bool {
         guard !isFinished, failedAttempts < maxAttempts else { return false }
@@ -39,9 +44,11 @@ nonisolated enum ScanFailure: Equatable {
 
     init(_ error: any Error) {
         if error is CancellationError { self = .cancelled; return }
-        if case let ExtractionError.providerHTTP(status, _) = error {
+        if case let ExtractionError.providerHTTP(status, body) = error {
             switch status {
             case 401, 403: self = .keyRejected
+            // Gemini answers a bad key with 400 and the reason API_KEY_INVALID.
+            case 400 where body.contains("API_KEY_INVALID"): self = .keyRejected
             case 408, 429, 500...: self = .transient(retryAfter: nil)
             default: self = .counted
             }
