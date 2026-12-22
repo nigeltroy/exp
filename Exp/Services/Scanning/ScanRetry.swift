@@ -1,5 +1,6 @@
 import Foundation
 import FoundationModels
+import Photos
 
 /// How often the automatic scan retries a photo that failed to be read.
 nonisolated enum ScanRetryPolicy {
@@ -7,6 +8,11 @@ nonisolated enum ScanRetryPolicy {
     static let maxAttempts = 3
     /// Wait after a failed try before the automatic scan tries that photo again.
     static let retryDelay: TimeInterval = 60 * 60
+    /// Times a run may stop on a photo (timeout, rate limit, an apparent outage) before that photo's failure
+    /// counts as a try and the scan moves past it, so one stubborn photo can't hold the scan up for good.
+    static let maxInterruptions = 3
+    /// Wait before resuming after a run paused for an outage, when the error didn't say how long.
+    static let pauseDelay: TimeInterval = 5 * 60
 
     static func shouldRead(isFinished: Bool, failedAttempts: Int, lastTried: Date = .distantPast, now: Date = .now) -> Bool {
         guard !isFinished, failedAttempts < maxAttempts else { return false }
@@ -18,46 +24,69 @@ nonisolated enum ScanRetryPolicy {
 nonisolated enum ScanFailure: Equatable {
     /// The scan was stopped (background time ran out, Photos turned off). Not the photo's fault.
     case cancelled
-    /// Offline, rate limited, timed out or the provider is down: every photo would fail. Stop, don't count.
-    case transient
+    /// Clearly offline (no internet for the provider): every photo would fail. Stop, record nothing, resume later.
+    case offline
+    /// This photo is only in iCloud and can't be downloaded right now: skip it without recording anything, so
+    /// the next run tries it again, and go on with the photos that are on the iPhone.
+    case needsDownload
+    /// Rate limited, timed out or the provider is down: stop and resume later. If a run keeps stopping on the
+    /// same photo, it counts as a try (`ScanRetryPolicy.maxInterruptions`).
+    case transient(retryAfter: Date?)
     /// Something about this photo: counts as one of its tries.
     case counted
 
     init(_ error: any Error) {
         if error is CancellationError { self = .cancelled; return }
-        if let failure = Self.network(error) { self = failure; return }
         if case let ExtractionError.providerHTTP(status, _) = error {
-            self = status == 408 || status == 429 || status >= 500 ? .transient : .counted
+            self = status == 408 || status == 429 || status >= 500 ? .transient(retryAfter: nil) : .counted
             return
         }
         if let error = error as? LanguageModelError {
             switch error {
-            case .rateLimited, .timeout: self = .transient
+            case .rateLimited(let info): self = .transient(retryAfter: info.resetDate)
+            case .timeout: self = .transient(retryAfter: nil)
             default: self = .counted
             }
             return
         }
+        // Foundation and PhotoKit errors, including one wrapped as another's underlying error.
+        var nsError: NSError? = error as NSError
+        while let current = nsError {
+            if let failure = Self.classify(current) { self = failure; return }
+            nsError = current.userInfo[NSUnderlyingErrorKey] as? NSError
+        }
         self = .counted
     }
 
-    private static func network(_ error: any Error) -> ScanFailure? {
-        let nsError = error as NSError
-        guard nsError.domain == NSURLErrorDomain else { return nil }
-        switch URLError.Code(rawValue: nsError.code) {
-        case .cancelled:
-            return .cancelled
-        case .notConnectedToInternet, .networkConnectionLost, .timedOut, .cannotFindHost, .cannotConnectToHost,
-             .dnsLookupFailed, .dataNotAllowed, .internationalRoamingOff, .callIsActive:
-            return .transient
+    private static func classify(_ error: NSError) -> ScanFailure? {
+        switch error.domain {
+        case NSURLErrorDomain:
+            switch URLError.Code(rawValue: error.code) {
+            case .cancelled:
+                return .cancelled
+            case .notConnectedToInternet, .dataNotAllowed, .internationalRoamingOff, .callIsActive:
+                return .offline
+            case .networkConnectionLost, .timedOut, .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed:
+                return .transient(retryAfter: nil)
+            default:
+                return nil
+            }
+        case PHPhotosErrorDomain:
+            switch PHPhotosError.Code(rawValue: error.code) {
+            case .userCancelled: return .cancelled
+            case .networkAccessRequired: return .needsDownload
+            case .networkError: return .transient(retryAfter: nil)
+            default: return nil
+            }
         default:
-            return .counted
+            return nil
         }
     }
 }
 
 /// Failures in a row during one run. Three in a row looks like an outage (offline iCloud, a provider down)
-/// rather than three bad photos, so they're dropped instead of counted. A success, or the end of the run,
-/// confirms the failures before it as the photos' own.
+/// rather than three bad photos. A success, or the end of the run, confirms the failures before it as the
+/// photos' own.
 nonisolated struct FailureStreak {
     struct Failure: Equatable, Sendable {
         var localIdentifier: String
@@ -66,7 +95,8 @@ nonisolated struct FailureStreak {
 
     enum Verdict: Equatable {
         case pending
-        case outage
+        /// The failures that made the outage, now taken out of the streak.
+        case outage([Failure])
     }
 
     static let outageLength = 3
@@ -76,13 +106,151 @@ nonisolated struct FailureStreak {
     mutating func failed(_ localIdentifier: String, message: String) -> Verdict {
         pending.append(Failure(localIdentifier: localIdentifier, message: message))
         guard pending.count >= Self.outageLength else { return .pending }
-        pending.removeAll()
-        return .outage
+        defer { pending.removeAll() }
+        return .outage(pending)
     }
 
     /// The failures to count now, after a success or at the end of the run.
     mutating func takeConfirmed() -> [Failure] {
         defer { pending.removeAll() }
         return pending
+    }
+}
+
+/// A photo's scan checkpoint as a value: what `ScanPass` reads and writes. `ScannedPhoto` stores it.
+nonisolated struct PhotoRecord: Equatable, Sendable {
+    var isFinished = false
+    var foundExperience = false
+    var failedAttempts = 0
+    /// Runs that stopped on this photo without counting a try.
+    var interruptions = 0
+    var lastError: String?
+    var scannedAt: Date = .distantPast
+
+    func needsReading(now: Date) -> Bool {
+        ScanRetryPolicy.shouldRead(isFinished: isFinished, failedAttempts: failedAttempts, lastTried: scannedAt, now: now)
+    }
+}
+
+/// Where `ScanPass` keeps checkpoints: SwiftData in the app, a dictionary in tests.
+protocol ScanRecordStore {
+    func record(for localIdentifier: String) -> PhotoRecord?
+    mutating func setRecord(_ record: PhotoRecord, for localIdentifier: String)
+}
+
+/// What one photo's read came to.
+nonisolated enum PhotoOutcome: Equatable {
+    case read(found: Bool)
+    case failed(String, ScanFailure)
+    case modelUnavailable
+}
+
+/// Why a run stopped before the end.
+nonisolated enum ScanStop: Equatable {
+    case cancelled
+    case modelUnavailable
+    /// An outage: resume at this time (or after `ScanRetryPolicy.pauseDelay` when nil).
+    case paused(until: Date?)
+}
+
+/// The decisions of one scan run, photo by photo, kept apart from PhotoKit so they can be tested over
+/// several runs. `PhotoScanner.run` feeds it each photo's outcome and stops when it says so.
+struct ScanPass<Store: ScanRecordStore> {
+    var store: Store
+    private(set) var streak = FailureStreak()
+    /// Photos settled in this run (read, or a try counted).
+    private(set) var processed = 0
+    private(set) var found = 0
+
+    init(store: Store) {
+        self.store = store
+    }
+
+    /// Whether to read this photo now.
+    func shouldRead(_ localIdentifier: String, now: Date) -> Bool {
+        store.record(for: localIdentifier)?.needsReading(now: now) ?? true
+    }
+
+    /// Records one photo's outcome. Returns a reason to stop, or nil to go on to the next photo.
+    /// `cancelled` is whether the scan was cancelled while the photo was being read.
+    mutating func handle(_ localIdentifier: String, _ outcome: PhotoOutcome, cancelled: Bool, now: Date) -> ScanStop? {
+        switch outcome {
+        case .read(let found):
+            // Saved by the pipeline already, so record it even if the scan was cancelled meanwhile; otherwise
+            // the next run reads it again.
+            confirmStreak(now: now)
+            var record = store.record(for: localIdentifier) ?? PhotoRecord()
+            record.isFinished = true
+            record.foundExperience = found
+            record.lastError = nil
+            record.interruptions = 0
+            record.scannedAt = now
+            store.setRecord(record, for: localIdentifier)
+            processed += 1
+            if found { self.found += 1 }
+            return cancelled ? .cancelled : nil
+
+        case .modelUnavailable:
+            // Not the photo's fault: it gets another go once the model is ready.
+            return .modelUnavailable
+
+        case .failed(let message, let kind):
+            if cancelled { return .cancelled }
+            switch kind {
+            case .cancelled:
+                return .cancelled
+            case .offline:
+                return .paused(until: nil)
+            case .needsDownload:
+                return nil
+            case .transient(let retryAfter):
+                if interrupt(localIdentifier, message: message, now: now) { return nil }
+                return .paused(until: retryAfter)
+            case .counted:
+                guard case .outage(let failures) = streak.failed(localIdentifier, message: message) else { return nil }
+                // Three in a row: probably an outage. Each photo gets an interruption instead of a try; any that
+                // has now stopped too many runs counts a try. If all of them did, carry on past them.
+                var allCounted = true
+                for failure in failures where !interrupt(failure.localIdentifier, message: failure.message, now: now) {
+                    allCounted = false
+                }
+                return allCounted ? nil : .paused(until: nil)
+            }
+        }
+    }
+
+    /// The run reached the end of the library: failures not part of an outage count now.
+    mutating func finish(now: Date) {
+        confirmStreak(now: now)
+    }
+
+    private mutating func confirmStreak(now: Date) {
+        for failure in streak.takeConfirmed() {
+            countFailure(failure.localIdentifier, message: failure.message, now: now)
+        }
+    }
+
+    private mutating func countFailure(_ localIdentifier: String, message: String, now: Date) {
+        var record = store.record(for: localIdentifier) ?? PhotoRecord()
+        record.failedAttempts += 1
+        record.interruptions = 0
+        record.lastError = message
+        record.scannedAt = now
+        store.setRecord(record, for: localIdentifier)
+        processed += 1
+    }
+
+    /// Notes that a run stopped on this photo. Returns true when that was one stop too many and the failure
+    /// was counted as a try instead.
+    private mutating func interrupt(_ localIdentifier: String, message: String, now: Date) -> Bool {
+        var record = store.record(for: localIdentifier) ?? PhotoRecord()
+        if record.interruptions + 1 >= ScanRetryPolicy.maxInterruptions {
+            countFailure(localIdentifier, message: message, now: now)
+            return true
+        }
+        record.interruptions += 1
+        record.lastError = message
+        store.setRecord(record, for: localIdentifier)
+        return false
     }
 }

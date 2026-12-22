@@ -67,10 +67,19 @@ final class PhotoScanner: NSObject, PHPhotoLibraryChangeObserver {
         observeLibraryIfNeeded()
 
         task = Task { [weak self] in
-            repeat {
-                self?.needsAnotherPass = false
-                await self?.run(container: container, pipeline: pipeline)
-            } while self?.needsAnotherPass == true && !Task.isCancelled
+            while let self, !Task.isCancelled {
+                self.needsAnotherPass = false
+                let stop = await self.run(container: container, pipeline: pipeline)
+                if case .paused(let until) = stop {
+                    // An outage (offline, rate limit, provider down): resume by itself after a wait, so a scan
+                    // doesn't freeze while the app stays open. Foregrounding or a library change doesn't
+                    // restart it sooner, because this task is still running.
+                    let resumeAt = until ?? .now.addingTimeInterval(ScanRetryPolicy.pauseDelay)
+                    try? await Task.sleep(for: .seconds(max(30, resumeAt.timeIntervalSinceNow)))
+                    continue
+                }
+                if !self.needsAnotherPass { break }
+            }
             self?.task = nil
         }
     }
@@ -84,7 +93,8 @@ final class PhotoScanner: NSObject, PHPhotoLibraryChangeObserver {
     /// Photos handled per batch. Only this many `PHAsset`s and checkpoint rows are held at once.
     nonisolated static let batchSize = 50
 
-    private func run(container: ModelContainer, pipeline: ExperiencePipeline) async {
+    /// One pass over the library. Returns why it stopped early, or nil when it reached the end.
+    private func run(container: ModelContainer, pipeline: ExperiencePipeline) async -> ScanStop? {
         let context = container.mainContext
         // A lazy fetch result: PhotoKit faults assets in as they're asked for, so a large library isn't
         // loaded into memory up front.
@@ -96,104 +106,54 @@ final class PhotoScanner: NSObject, PHPhotoLibraryChangeObserver {
         totalCount = assets.count
         // Photos settled on earlier runs. Rows for photos now outside the date range are counted too, so
         // this can run slightly ahead; `progress` is capped at 1 and the count is set exactly at the end.
-        processedCount = min(Self.settledCount(in: context), assets.count)
+        let settledBefore = min(Self.settledCount(in: context), assets.count)
+        processedCount = settledBefore
         foundCount = 0
         phase = .scanning
 
-        var streak = FailureStreak()
-        var stoppedEarly = false
+        var pass = ScanPass(store: SwiftDataScanStore(context: context))
+        var stop: ScanStop?
         var offset = 0
         batches: while offset < assets.count {
             // Lets the UI and other work run between batches, even when a batch is all already-read photos.
             await Task.yield()
+            if Task.isCancelled { stop = .cancelled; break }
             let end = min(offset + Self.batchSize, assets.count)
             let batch = assets.objects(at: IndexSet(integersIn: offset..<end))
             offset = end
-
-            let records = Self.records(for: batch.map(\.localIdentifier), in: context)
+            pass.store.prefetch(batch.map(\.localIdentifier))
 
             for asset in batch {
-                if Task.isCancelled { break batches }
-                let record = records[asset.localIdentifier]
+                if Task.isCancelled { stop = .cancelled; break batches }
                 // Read already, given up on, or failed too recently to try again yet.
-                if let record, !record.needsReading() { continue }
+                guard pass.shouldRead(asset.localIdentifier, now: .now) else { continue }
                 currentDate = asset.creationDate
 
-                let result = await read(asset, locations: locations, pipeline: pipeline, context: context)
-                if Task.isCancelled { break batches }  // Whatever the photo in progress threw, it isn't its fault.
-
-                switch result {
-                case .read(let found):
-                    commit(streak.takeConfirmed(), context: context)
-                    if let record {
-                        record.recordSuccess(foundExperience: found)
-                    } else {
-                        context.insert(ScannedPhoto(localIdentifier: asset.localIdentifier, foundExperience: found))
-                    }
-                    if found { foundCount += 1 }
-                    processedCount += 1
-                case .failed(let message, let kind):
-                    switch kind {
-                    case .cancelled:
-                        stoppedEarly = true
-                        break batches
-                    case .transient:
-                        // Offline, rate limited or timed out: the next photos would fail the same way. Stop
-                        // without counting a try; a later run (next launch, foreground or library change) resumes.
-                        stoppedEarly = true
-                        break batches
-                    case .counted:
-                        if streak.failed(asset.localIdentifier, message: message) == .outage {
-                            // Several photos in a row failed: more likely an outage than these photos. Drop the
-                            // uncounted streak and stop.
-                            stoppedEarly = true
-                            break batches
-                        }
-                    }
-                case .modelUnavailable:
-                    // Not counted against the photo: it gets another go once the model is ready.
-                    phase = .modelUnavailable
-                    try? context.save()
-                    return
-                }
+                let outcome = await read(asset, locations: locations, pipeline: pipeline, context: context)
+                stop = pass.handle(asset.localIdentifier, outcome, cancelled: Task.isCancelled, now: .now)
                 try? context.save()
+                processedCount = settledBefore + pass.processed
+                foundCount = pass.found
+                if stop != nil { break batches }
             }
         }
 
-        if !stoppedEarly && !Task.isCancelled {
-            // Reached the end: failures that weren't part of an outage count now.
-            commit(streak.takeConfirmed(), context: context)
-            try? context.save()
+        if stop == nil {
+            pass.finish(now: .now)
             phase = .finished
             currentDate = nil
             processedCount = assets.count - pendingRetryCount(in: context, limitedTo: assets.count)
+        } else if stop == .modelUnavailable {
+            phase = .modelUnavailable
         } else {
-            try? context.save()
-            if phase == .scanning { phase = .idle }
+            phase = .idle
         }
+        try? context.save()
         refreshFailedCount()
+        return stop
     }
 
-    /// Records the failures a streak confirmed as the photos' own (not an outage).
-    private func commit(_ failures: [FailureStreak.Failure], context: ModelContext) {
-        let records = Self.records(for: failures.map(\.localIdentifier), in: context)
-        for failure in failures {
-            if let record = records[failure.localIdentifier] {
-                record.recordFailure(failure.message)
-            } else {
-                context.insert(ScannedPhoto(failedLocalIdentifier: failure.localIdentifier, error: failure.message))
-            }
-            processedCount += 1
-        }
-    }
-
-    private enum ReadResult {
-        case read(found: Bool)
-        case failed(String, ScanFailure)
-        case modelUnavailable
-    }
-
-    private func read(_ asset: PHAsset, locations: PhotoLocationIndex, pipeline: ExperiencePipeline, context: ModelContext) async -> ReadResult {
+    private func read(_ asset: PHAsset, locations: PhotoLocationIndex, pipeline: ExperiencePipeline, context: ModelContext) async -> PhotoOutcome {
         let (image, loadError) = await Self.loadImage(for: asset)
         guard let image else {
             // iCloud download failed (often offline) or the photo can't be decoded.
@@ -219,14 +179,6 @@ final class PhotoScanner: NSObject, PHPhotoLibraryChangeObserver {
         } catch {
             return .failed(String(describing: error), ScanFailure(error))
         }
-    }
-
-    /// Checkpoint rows for one batch only, keyed by asset ID.
-    private static func records(for identifiers: [String], in context: ModelContext) -> [String: ScannedPhoto] {
-        guard !identifiers.isEmpty else { return [:] }
-        let descriptor = FetchDescriptor<ScannedPhoto>(predicate: #Predicate { identifiers.contains($0.localIdentifier) })
-        let rows = (try? context.fetch(descriptor)) ?? []
-        return Dictionary(rows.map { ($0.localIdentifier, $0) }, uniquingKeysWith: { first, _ in first })
     }
 
     /// Rows that won't be read again automatically: read, or failed `maxAttempts` times.
@@ -261,12 +213,14 @@ final class PhotoScanner: NSObject, PHPhotoLibraryChangeObserver {
         let descriptor = FetchDescriptor<ScannedPhoto>(predicate: #Predicate { !$0.isFinished })
         for record in (try? context.fetch(descriptor)) ?? [] where identifiers?.contains(record.localIdentifier) ?? true {
             record.failedAttempts = 0
+            record.interruptions = 0
             record.scannedAt = .distantPast  // No waiting: the person asked for it.
         }
         try? context.save()
         refreshFailedCount()
         if task != nil { needsAnotherPass = true } else { start() }
     }
+
 
     /// Images from the last 12 months, newest first, as a lazy fetch result. Limited access returns only the
     /// user's selection.
@@ -315,3 +269,51 @@ final class PhotoScanner: NSObject, PHPhotoLibraryChangeObserver {
         }
     }
 }
+
+/// `ScanPass`'s checkpoints in SwiftData. Rows are fetched a batch at a time (`prefetch`) and cached only for
+/// that batch, plus any row looked up on its own (a streak can reach back into the previous batch).
+@MainActor
+struct SwiftDataScanStore: ScanRecordStore {
+    let context: ModelContext
+    private var rows: [String: ScannedPhoto] = [:]
+    /// IDs of the current batch: a missing row among these means no row, without asking the store again.
+    private var prefetched: Set<String> = []
+
+    init(context: ModelContext) {
+        self.context = context
+    }
+
+    /// Loads one batch's rows and forgets the previous batch's.
+    mutating func prefetch(_ identifiers: [String]) {
+        rows = Self.fetch(identifiers, in: context)
+        prefetched = Set(identifiers)
+    }
+
+    func record(for localIdentifier: String) -> PhotoRecord? {
+        row(for: localIdentifier)?.record
+    }
+
+    mutating func setRecord(_ record: PhotoRecord, for localIdentifier: String) {
+        if let row = row(for: localIdentifier) {
+            row.record = record
+        } else {
+            let row = ScannedPhoto(localIdentifier: localIdentifier, record: record)
+            context.insert(row)
+            rows[localIdentifier] = row
+        }
+    }
+
+    private func row(for localIdentifier: String) -> ScannedPhoto? {
+        if let row = rows[localIdentifier] { return row }
+        if prefetched.contains(localIdentifier) { return nil }
+        return Self.fetch([localIdentifier], in: context)[localIdentifier]
+    }
+
+    private static func fetch(_ identifiers: [String], in context: ModelContext) -> [String: ScannedPhoto] {
+        guard !identifiers.isEmpty else { return [:] }
+        let descriptor = FetchDescriptor<ScannedPhoto>(predicate: #Predicate { identifiers.contains($0.localIdentifier) })
+        let found = (try? context.fetch(descriptor)) ?? []
+        return Dictionary(found.map { ($0.localIdentifier, $0) }, uniquingKeysWith: { first, _ in first })
+    }
+}
+

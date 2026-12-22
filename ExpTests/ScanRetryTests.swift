@@ -1,13 +1,43 @@
 import Foundation
 import FoundationModels
+import Photos
 import SwiftData
 import Testing
 @testable import Exp
 
+/// Checkpoints in a dictionary, for driving `ScanPass` over several runs.
+struct DictionaryScanStore: ScanRecordStore {
+    var rows: [String: PhotoRecord] = [:]
+    func record(for localIdentifier: String) -> PhotoRecord? { rows[localIdentifier] }
+    mutating func setRecord(_ record: PhotoRecord, for localIdentifier: String) { rows[localIdentifier] = record }
+}
+
+/// Runs `ScanPass` over `photos` the way `PhotoScanner.run` does, with each photo's outcome from `outcome`.
+@MainActor
+@discardableResult
+func simulateRun(
+    _ photos: [String],
+    store: inout DictionaryScanStore,
+    now: Date,
+    cancelAfter: String? = nil,
+    outcome: (String) -> PhotoOutcome
+) -> ScanStop? {
+    var pass = ScanPass(store: store)
+    var stop: ScanStop?
+    for photo in photos where pass.shouldRead(photo, now: now) {
+        stop = pass.handle(photo, outcome(photo), cancelled: photo == cancelAfter, now: now)
+        if stop != nil { break }
+    }
+    if stop == nil { pass.finish(now: now) }
+    store = pass.store
+    return stop
+}
+
 /// A photo that fails to be read is tried again on later scans, an hour apart, up to three times in all.
 @MainActor
 struct ScanRetryTests {
-    private let now = Date(timeIntervalSince1970: 1_780_000_000)
+    private let start = Date(timeIntervalSince1970: 1_780_000_000)
+    private let hour = ScanRetryPolicy.retryDelay
 
     @Test func readPhotosAreNotReadAgain() {
         #expect(!ScanRetryPolicy.shouldRead(isFinished: true, failedAttempts: 0))
@@ -15,80 +45,137 @@ struct ScanRetryTests {
     }
 
     @Test(arguments: [1, 2])
-    func failedPhotosAreRetriedAfterTheDelay(_ attempts: Int) {
-        let justNow = now.addingTimeInterval(-60)
-        let anHourAgo = now.addingTimeInterval(-ScanRetryPolicy.retryDelay)
-        #expect(!ScanRetryPolicy.shouldRead(isFinished: false, failedAttempts: attempts, lastTried: justNow, now: now))
-        #expect(ScanRetryPolicy.shouldRead(isFinished: false, failedAttempts: attempts, lastTried: anHourAgo, now: now))
+    func failedPhotosWaitBeforeTheNextTry(_ attempts: Int) {
+        #expect(!ScanRetryPolicy.shouldRead(isFinished: false, failedAttempts: attempts, lastTried: start, now: start.addingTimeInterval(60)))
+        #expect(ScanRetryPolicy.shouldRead(isFinished: false, failedAttempts: attempts, lastTried: start, now: start.addingTimeInterval(hour)))
     }
 
-    @Test func failedPhotosStopAtThreeAttempts() {
-        #expect(ScanRetryPolicy.maxAttempts == 3)
-        #expect(!ScanRetryPolicy.shouldRead(isFinished: false, failedAttempts: 3, lastTried: .distantPast, now: now))
-        #expect(!ScanRetryPolicy.shouldRead(isFinished: false, failedAttempts: 4, lastTried: .distantPast, now: now))
+    @Test func aPhotoThatAlwaysFailsIsGivenUpOnAfterThreeTries() {
+        var store = DictionaryScanStore()
+        for run in 0..<6 {
+            simulateRun(["good", "bad"], store: &store, now: start.addingTimeInterval(Double(run) * hour)) {
+                $0 == "bad" ? .failed("bad JSON", .counted) : .read(found: true)
+            }
+        }
+        #expect(store.rows["bad"]?.failedAttempts == 3)
+        #expect(store.rows["bad"]?.needsReading(now: start.addingTimeInterval(100 * hour)) == false)
+        #expect(store.rows["good"]?.isFinished == true)
     }
 
-    @Test func aPhotoThatFailsThreeTimesIsGivenUpOn() {
-        let photo = ScannedPhoto(failedLocalIdentifier: "b", error: "timeout")
-        #expect(!photo.isFinished && photo.failedAttempts == 1)
-        #expect(photo.needsReading(now: photo.scannedAt.addingTimeInterval(ScanRetryPolicy.retryDelay)))
-        photo.recordFailure("bad JSON")
-        photo.recordFailure("bad JSON")
-        #expect(photo.failedAttempts == 3)
-        #expect(!photo.needsReading(now: photo.scannedAt.addingTimeInterval(10 * ScanRetryPolicy.retryDelay)))
-        photo.recordSuccess(foundExperience: false)
-        #expect(photo.isFinished && photo.lastError == nil && !photo.needsReading())
+    @Test func aReadFinishedAsTheScanIsCancelledIsStillRecorded() {
+        var store = DictionaryScanStore()
+        let stop = simulateRun(["a", "b"], store: &store, now: start, cancelAfter: "a") { _ in .read(found: true) }
+        #expect(stop == .cancelled)
+        #expect(store.rows["a"]?.isFinished == true)
+        #expect(store.rows["b"] == nil)
     }
 
-    @Test func newReadRecordsAreSettled() {
-        let photo = ScannedPhoto(localIdentifier: "a", foundExperience: true)
-        #expect(photo.isFinished && photo.failedAttempts == 0 && !photo.needsReading())
+    @Test func aFailureWhileCancellingIsNotCounted() {
+        var store = DictionaryScanStore()
+        let stop = simulateRun(["a"], store: &store, now: start, cancelAfter: "a") { _ in .failed("cancelled", .counted) }
+        #expect(stop == .cancelled)
+        #expect(store.rows["a"] == nil)
+    }
+
+    @Test func threeBadPhotosInARowDoNotHoldTheScanUpForever() {
+        // New photos first: three that always fail, then one that reads.
+        let photos = ["bad1", "bad2", "bad3", "good"]
+        var store = DictionaryScanStore()
+        var runs = 0
+        while store.rows["good"]?.isFinished != true, runs < 10 {
+            simulateRun(photos, store: &store, now: start.addingTimeInterval(Double(runs) * 600)) {
+                $0 == "good" ? .read(found: true) : .failed("bad JSON", .counted)
+            }
+            runs += 1
+        }
+        // Two runs stop on them as a likely outage; the third counts their tries and moves on.
+        #expect(runs == ScanRetryPolicy.maxInterruptions)
+        #expect(store.rows["good"]?.isFinished == true)
+        #expect(store.rows["bad1"]?.failedAttempts == 1)
+    }
+
+    @Test func aPhotoThatAlwaysTimesOutCountsATryAfterThreeStops() {
+        var store = DictionaryScanStore()
+        var stops: [ScanStop?] = []
+        for run in 0..<3 {
+            stops.append(simulateRun(["slow", "next"], store: &store, now: start.addingTimeInterval(Double(run) * 600)) {
+                $0 == "slow" ? .failed("timed out", .transient(retryAfter: nil)) : .read(found: false)
+            })
+        }
+        #expect(stops == [.paused(until: nil), .paused(until: nil), nil])
+        #expect(store.rows["slow"]?.failedAttempts == 1)
+        #expect(store.rows["next"]?.isFinished == true)
+    }
+
+    @Test func offlineICloudPhotosAmongLocalOnesUseNoTries() {
+        // Local photos read; iCloud-only ones can't download while offline.
+        let photos = ["local1", "cloud1", "local2", "cloud2", "local3"]
+        let offline = NSError(domain: PHPhotosErrorDomain, code: PHPhotosError.Code.networkAccessRequired.rawValue)
+        var store = DictionaryScanStore()
+        for run in 0..<5 {
+            simulateRun(photos, store: &store, now: start.addingTimeInterval(Double(run) * hour)) {
+                $0.hasPrefix("cloud") ? .failed("offline", ScanFailure(offline)) : .read(found: false)
+            }
+        }
+        #expect(store.rows["cloud1"]?.failedAttempts ?? 0 == 0)
+        #expect(store.rows["cloud2"]?.failedAttempts ?? 0 == 0)
+        #expect(store.rows["local1"]?.isFinished == true)
+        #expect(store.rows["local3"]?.isFinished == true)
+        // Back online, they're read.
+        simulateRun(photos, store: &store, now: start.addingTimeInterval(10 * hour)) { _ in .read(found: true) }
+        #expect(store.rows["cloud2"]?.isFinished == true)
+    }
+
+    @Test func rateLimitsResumeAtTheResetTime() {
+        var store = DictionaryScanStore()
+        let reset = start.addingTimeInterval(120)
+        let stop = simulateRun(["a"], store: &store, now: start) { _ in .failed("slow down", .transient(retryAfter: reset)) }
+        #expect(stop == .paused(until: reset))
+        #expect(store.rows["a"]?.failedAttempts == 0)
+    }
+
+    @Test func modelUnavailableRecordsNothing() {
+        var store = DictionaryScanStore()
+        let stop = simulateRun(["a"], store: &store, now: start) { _ in .modelUnavailable }
+        #expect(stop == .modelUnavailable)
+        #expect(store.rows.isEmpty)
     }
 }
 
-/// Outages and cancellations don't use up a photo's tries.
+/// Which errors are the photo's fault.
 struct ScanFailureTests {
     @Test func cancellationIsNotCounted() {
         #expect(ScanFailure(CancellationError()) == .cancelled)
         #expect(ScanFailure(URLError(.cancelled)) == .cancelled)
+        #expect(ScanFailure(NSError(domain: PHPhotosErrorDomain, code: PHPhotosError.Code.userCancelled.rawValue)) == .cancelled)
     }
 
-    @Test(arguments: [URLError.Code.notConnectedToInternet, .networkConnectionLost, .timedOut, .cannotConnectToHost])
-    func beingOfflineIsAnOutage(_ code: URLError.Code) {
-        #expect(ScanFailure(URLError(code)) == .transient)
-        #expect(ScanFailure(NSError(domain: NSURLErrorDomain, code: code.rawValue)) == .transient)
+    @Test func beingOfflineIsNotCounted() {
+        #expect(ScanFailure(URLError(.notConnectedToInternet)) == .offline)
+        #expect(ScanFailure(NSError(domain: PHPhotosErrorDomain, code: PHPhotosError.Code.networkAccessRequired.rawValue)) == .needsDownload)
+        #expect(ScanFailure(NSError(domain: PHPhotosErrorDomain, code: PHPhotosError.Code.networkError.rawValue)) == .transient(retryAfter: nil))
     }
 
-    @Test func providerOutagesAndRateLimitsAreNotCounted() {
-        #expect(ScanFailure(ExtractionError.providerHTTP(status: 429, body: "")) == .transient)
-        #expect(ScanFailure(ExtractionError.providerHTTP(status: 503, body: "")) == .transient)
-        #expect(ScanFailure(LanguageModelError.timeout(.init(debugDescription: "timeout", metadata: [:]))) == .transient)
-        #expect(ScanFailure(LanguageModelError.rateLimited(.init(resetDate: .now, debugDescription: "slow", metadata: [:]))) == .transient)
+    @Test func underlyingErrorsAreChecked() {
+        let wrapped = NSError(domain: "CloudPhotoLibraryErrorDomain", code: 80,
+                              userInfo: [NSUnderlyingErrorKey: NSError(domain: NSURLErrorDomain, code: URLError.notConnectedToInternet.rawValue)])
+        #expect(ScanFailure(wrapped) == .offline)
+    }
+
+    @Test func providerOutagesAndRateLimitsPause() {
+        #expect(ScanFailure(ExtractionError.providerHTTP(status: 429, body: "")) == .transient(retryAfter: nil))
+        #expect(ScanFailure(ExtractionError.providerHTTP(status: 503, body: "")) == .transient(retryAfter: nil))
+        #expect(ScanFailure(URLError(.timedOut)) == .transient(retryAfter: nil))
+        #expect(ScanFailure(LanguageModelError.timeout(.init(debugDescription: "timeout", metadata: [:]))) == .transient(retryAfter: nil))
+        let reset = Date(timeIntervalSince1970: 1_780_000_000)
+        let limited = LanguageModelError.rateLimited(.init(resetDate: reset, debugDescription: "slow", metadata: [:]))
+        #expect(ScanFailure(limited) == .transient(retryAfter: reset))
     }
 
     @Test func photoSpecificFailuresAreCounted() {
         #expect(ScanFailure(ExtractionError.badResponse("No text block")) == .counted)
         #expect(ScanFailure(ExtractionError.providerHTTP(status: 400, body: "")) == .counted)
-        #expect(ScanFailure(NSError(domain: "PHPhotosErrorDomain", code: 3300)) == .counted)
-    }
-}
-
-/// Three failures in a row are treated as an outage and dropped; a success confirms the ones before it.
-struct FailureStreakTests {
-    @Test func aSuccessConfirmsEarlierFailures() {
-        var streak = FailureStreak()
-        #expect(streak.failed("a", message: "x") == .pending)
-        #expect(streak.failed("b", message: "x") == .pending)
-        #expect(streak.takeConfirmed().map(\.localIdentifier) == ["a", "b"])
-        #expect(streak.pending.isEmpty)
-    }
-
-    @Test func threeInARowIsAnOutageAndNothingIsCounted() {
-        var streak = FailureStreak()
-        _ = streak.failed("a", message: "x")
-        _ = streak.failed("b", message: "x")
-        #expect(streak.failed("c", message: "x") == .outage)
-        #expect(streak.takeConfirmed().isEmpty)
+        #expect(ScanFailure(NSError(domain: PHPhotosErrorDomain, code: PHPhotosError.Code.invalidResource.rawValue)) == .counted)
     }
 }
 
@@ -112,9 +199,9 @@ struct ScannedPhotoMigrationTests {
         let rows = try container.mainContext.fetch(FetchDescriptor<ScannedPhoto>())
         #expect(rows.count == 1)
         #expect(rows.first?.localIdentifier == "old")
-        #expect(rows.first?.isFinished == true)
-        #expect(rows.first?.failedAttempts == 0)
-        #expect(rows.first?.needsReading() == false)
+        #expect(rows.first?.record.isFinished == true)
+        #expect(rows.first?.record.failedAttempts == 0)
+        #expect(rows.first?.record.needsReading(now: .now) == false)
     }
 }
 

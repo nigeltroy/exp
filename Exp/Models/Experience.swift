@@ -89,7 +89,7 @@ final class Experience {
 }
 
 /// Records each library photo the scanner has tried, so a scan can resume across launches and a photo that
-/// keeps failing isn't retried forever.
+/// keeps failing isn't retried forever. The rules live in `ScanPass`; this is their storage.
 @Model
 final class ScannedPhoto {
     @Attribute(.unique) var localIdentifier: String
@@ -97,44 +97,36 @@ final class ScannedPhoto {
     var foundExperience: Bool
     /// True once the photo was read to the end (an experience found or not). False while it has only failed.
     var isFinished: Bool = true
-    /// Failed reads so far (network, provider or decoding errors). At `ScanRetryPolicy.maxAttempts` the
-    /// scanner stops trying until the person retries by hand.
+    /// Failed tries so far. At `ScanRetryPolicy.maxAttempts` the scanner stops trying until the person retries.
     var failedAttempts: Int = 0
+    /// Runs that stopped on this photo (timeout, rate limit, outage) without counting a try.
+    var interruptions: Int = 0
     /// The last failure, for the retry UI and for debugging. Nil once read.
     var lastError: String?
 
-    init(localIdentifier: String, foundExperience: Bool) {
+    init(localIdentifier: String, record: PhotoRecord) {
         self.localIdentifier = localIdentifier
-        self.scannedAt = .now
-        self.foundExperience = foundExperience
+        self.scannedAt = record.scannedAt
+        self.foundExperience = record.foundExperience
+        self.isFinished = record.isFinished
+        self.failedAttempts = record.failedAttempts
+        self.interruptions = record.interruptions
+        self.lastError = record.lastError
     }
 
-    /// A photo that has failed and not been read yet.
-    init(failedLocalIdentifier localIdentifier: String, error: String) {
-        self.localIdentifier = localIdentifier
-        self.scannedAt = .now
-        self.foundExperience = false
-        self.isFinished = false
-        self.failedAttempts = 1
-        self.lastError = error
-    }
-
-    /// Whether the automatic scan should read this photo (again) now.
-    func needsReading(now: Date = .now) -> Bool {
-        ScanRetryPolicy.shouldRead(isFinished: isFinished, failedAttempts: failedAttempts, lastTried: scannedAt, now: now)
-    }
-
-    func recordSuccess(foundExperience found: Bool) {
-        isFinished = true
-        foundExperience = found
-        lastError = nil
-        scannedAt = .now
-    }
-
-    func recordFailure(_ error: String) {
-        failedAttempts += 1
-        lastError = error
-        scannedAt = .now
+    var record: PhotoRecord {
+        get {
+            PhotoRecord(isFinished: isFinished, foundExperience: foundExperience, failedAttempts: failedAttempts,
+                        interruptions: interruptions, lastError: lastError, scannedAt: scannedAt)
+        }
+        set {
+            isFinished = newValue.isFinished
+            foundExperience = newValue.foundExperience
+            failedAttempts = newValue.failedAttempts
+            interruptions = newValue.interruptions
+            lastError = newValue.lastError
+            scannedAt = newValue.scannedAt
+        }
     }
 }
 
