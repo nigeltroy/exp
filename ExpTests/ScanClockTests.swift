@@ -28,15 +28,17 @@ struct ScanClockTests {
         #expect(clock.secondsLeft(remaining: 10) == nil)
     }
 
-    @Test(arguments: [
-        (30.0, "Almost done"),
-        (4 * 60.0, "About 4 min left"),
-        (10 * 60.0, "About 10 min left"),
-        (23 * 60.0, "About 25 min left"),
-        (59 * 60.0, "About 55 min left"),
-        (61 * 60.0, "About 1 hr left"),
-        (150 * 60.0, "About 3 hr left")
-    ])
+    nonisolated static let labelCases: [(Double, String)] = [
+        (30, "Almost done"),
+        (4 * 60, "About 4 min left"),
+        (10 * 60, "About 10 min left"),
+        (23 * 60, "About 25 min left"),
+        (59 * 60, "About 55 min left"),
+        (61 * 60, "About 1 hr left"),
+        (150 * 60, "About 3 hr left"),
+    ]
+
+    @Test(arguments: labelCases)
     func labels(_ pair: (Double, String)) {
         #expect(ScanClock.label(seconds: pair.0) == pair.1)
     }
