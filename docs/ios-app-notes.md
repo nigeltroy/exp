@@ -279,3 +279,21 @@ Design: canvas version 1797921980-a362, handoff `exp-design/handoffs/scanning-A-
   runs when the limit goes up, a key is replaced (Map or Your API keys), or the provider changes.
 - UI tests can seed cost screens with `-uitest.seedUsage YES` (placeholder keys, never real ones, and some Claude
   and Gemini reading this month) and `-uitest.mapCard paused|keyRejected`. `CostUITests` takes the PR's screenshots.
+
+## Photo tagging (developer builds only, Dec 22)
+
+Settings › Developer › Photo tagging. Nigel corrects what exp. did with his photos and exports the corrections, with
+the pictures, so the filter and the prompt can be improved. Everything is behind `#if DEBUG`: a Release build has no
+model, screen or string of it. Tags never change how exp. scans.
+
+- `PhotoTag` holds what the person said and `PhotoTrace` what exp. did (stage, words, every Vision label at 0.1 or above,
+  the model's reply). Traces are written by `ExperiencePipeline.onTrace` while the mode is on. The raw reply is caught
+  with a task-local `ModelOutputBox`.
+- `PhotoTagging` is the store the screens read. Photos read before the mode was on have no trace, so opening Tag photos
+  runs Vision and the filter on them again. It can't reach the extractors, so this never costs anything.
+- Picking a new category changes the saved experience at once. "Not an experience" and "Add one exp. missed" are only
+  for the export.
+- `TagExporter` writes `README.md`, `photos.json` and the photos (1280 px, drawn again, so no EXIF) one at a time, and iOS
+  zips the folder. Photos count as shared only when the share sheet says it finished.
+- Shared pictures are only kept as a 360 px copy, so that's what the export has for them.
+- The switch is kept by `PhotoTagging`, not `Preferences`: `@Observable` doesn't track a property inside `#if DEBUG`.

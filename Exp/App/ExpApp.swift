@@ -11,7 +11,12 @@ struct ExpApp: App {
     init() {
         let container: ModelContainer
         do {
+            #if DEBUG
+            container = try ModelContainer(for: Experience.self, ScannedPhoto.self, ExperienceReport.self,
+                                           PhotoTag.self, PhotoTrace.self)
+            #else
             container = try ModelContainer(for: Experience.self, ScannedPhoto.self, ExperienceReport.self)
+            #endif
         } catch {
             fatalError("Could not open the experiences store: \(error)")
         }

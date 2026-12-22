@@ -32,6 +32,34 @@ final class ExperiencePipeline {
     /// Things the person removed or deleted, so reading the photo again doesn't add them back.
     var removedFinds: () -> RemovedFindList = { RemovedFindStore().list }
 
+    #if DEBUG
+    /// Photo tagging: what happened to each picture read, by its photo key. Does nothing while the mode is off.
+    var onTrace: (String, PhotoTraceRecord) -> Void = { _, _ in }
+
+    /// `extract`, also telling photo tagging what came of it.
+    private func extract(_ input: ExtractionInput, tracing key: String?, _ trace: PhotoTraceRecord) async throws
+        -> (items: [ExtractedExperience], provider: AIProvider) {
+        guard let key else { return try await extract(input) }
+        var trace = trace
+        let output = ModelOutputBox()
+        do {
+            let result = try await ModelOutputBox.$current.withValue(output) { try await extract(input) }
+            trace.stage = result.items.isEmpty ? .nothingFound : .found
+            trace.found = result.items
+            trace.provider = result.provider.rawValue
+            trace.modelOutput = output.text
+            onTrace(key, trace)
+            return result
+        } catch {
+            trace.stage = .failed
+            trace.provider = activeProvider.rawValue
+            trace.modelOutput = output.text
+            onTrace(key, trace)
+            throw error
+        }
+    }
+    #endif
+
     /// The provider a read would ask now.
     var activeProvider: AIProvider { Self.provider(of: activeExtractor) }
 
@@ -75,6 +103,11 @@ final class ExperiencePipeline {
     ) async throws -> Outcome {
         guard let cgImage = image.cgImage else { return Outcome() }
         let vision = await VisionAnalyzer.analyze(cgImage)
+        #if DEBUG
+        let photoKey = assetID ?? sharedImageID
+        let trace = PhotoTraceRecord(stage: .skipped, usesFilter: !skipPrefilter, words: vision.text, labels: vision.allLabels)
+        if let photoKey, !skipPrefilter, !VisionAnalyzer.isCandidate(vision) { onTrace(photoKey, trace) }
+        #endif
         guard skipPrefilter || VisionAnalyzer.isCandidate(vision) else { return Outcome() }
 
         let jpeg = await Self.encode(image, maxDimension: 1280)
@@ -86,7 +119,11 @@ final class ExperiencePipeline {
             url: url,
             capturedAt: capturedAt
         )
+        #if DEBUG
+        let (extracted, provider) = try await extract(input, tracing: photoKey, trace)
+        #else
         let (extracted, provider) = try await extract(input)
+        #endif
         guard !extracted.isEmpty else { return Outcome() }
 
         let thumbnail = await Self.encode(image, maxDimension: 360)

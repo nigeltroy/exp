@@ -3,7 +3,7 @@
     "MapTab", "TodoTab", "SearchTab", "SettingsTab",
     "ExperienceDetailView", "PhotoViewer",
     "HomeLocationView", "PhotoAccessSheet", "GoogleAccountsSheet",
-    "ProviderPickerView", "APIKeysView", "FAQView", "ReportSheet", "ToastOverlay", "LookbackView", "LookbackCard", "FailedPhotosView", "UsageView", "ProviderSwitchSheet",
+    "ProviderPickerView", "APIKeysView", "FAQView", "ReportSheet", "ToastOverlay", "LookbackView", "LookbackCard", "FailedPhotosView", "UsageView", "TagPhotosView", "PhotoTagPage", "PhotoTagPanel", "TagExportSheet", "ProviderSwitchSheet",
     "OnboardingFlow", "WelcomeStep", "HowItWorksStep", "PrivacyStep",
     "SourcesStep", "RemindersStep", "NearbyStep", "DoneStep"
   ],
@@ -26,6 +26,10 @@
     "FailedItemsUITests/testCouldntReadScreens": ["MapTab", "SettingsTab", "FailedPhotosView"],
 
     "CostUITests/testProviderUsageAndRescanScreens": ["SettingsTab", "ProviderPickerView", "ProviderSwitchSheet", "UsageView"],
+    "PhotoTaggingUITests/testTaggingOnePhoto": ["SettingsTab", "TagPhotosView", "PhotoTagPage", "PhotoTagPanel"],
+    "PhotoTaggingUITests/testMarkingSeveralAndExporting": ["SettingsTab", "TagPhotosView", "TagExportSheet", "ToastOverlay"],
+    "PhotoTaggingUITests/testPanelInExperienceDetailFollowsTheSwitch": ["SettingsTab", "TodoTab", "ExperienceDetailView", "PhotoTagPanel"],
+
     "CostUITests/testMapPausedAtTheLimit": ["MapTab"],
     "CostUITests/testMapKeyRejected": ["MapTab"],
     "CostUITests/testMapRescanning": ["MapTab"],

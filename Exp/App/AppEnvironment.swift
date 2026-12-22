@@ -20,7 +20,8 @@ extension AppModel {
     /// In-memory store and throwaway defaults, for SwiftUI previews.
     static let preview: AppModel = {
         let configuration = ModelConfiguration(isStoredInMemoryOnly: true)
-        let container = try! ModelContainer(for: Experience.self, ScannedPhoto.self, ExperienceReport.self, configurations: configuration)
+        let container = try! ModelContainer(for: Experience.self, ScannedPhoto.self, ExperienceReport.self,
+                                               PhotoTag.self, PhotoTrace.self, configurations: configuration)
         let defaults = UserDefaults(suiteName: "exp.preview") ?? .standard
         return AppModel(container: container, preferences: Preferences(defaults: defaults))
     }()

@@ -6,6 +6,10 @@ struct ToastMessage: Identifiable, Equatable {
     var text: String
     /// Shown as an "Undo" capsule when set.
     var undo: (@MainActor () -> Void)?
+    /// How long it shows, when longer than the usual 4 s.
+    var duration: Duration?
+    /// Undo as plain #AEB9FF text instead of a capsule.
+    var plainUndo = false
 
     static func == (lhs: ToastMessage, rhs: ToastMessage) -> Bool { lhs.id == rhs.id }
 }
@@ -28,10 +32,11 @@ struct ToastView: View {
             if toast.undo != nil {
                 Button("Undo", action: onUndo)
                     .font(.body(15, weight: .semibold, relativeTo: .subheadline))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 14)
+                    .foregroundStyle(toast.plainUndo ? Color(hex: 0xAEB9FF) : .white)
+                    .padding(.horizontal, toast.plainUndo ? 0 : 14)
                     .frame(height: 34)
-                    .background(.white.opacity(0.14), in: .capsule)
+                    .background(.white.opacity(toast.plainUndo ? 0 : 0.14), in: .capsule)
+                    .contentShape(.rect.inset(by: -5))
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("toast.undo")
             }

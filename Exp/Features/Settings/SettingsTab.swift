@@ -30,6 +30,20 @@ struct SettingsTab: View {
                 helpSection
                 #if DEBUG
                 Section {
+                    SettingsRow(systemImage: "tag", tint: .tileWeekly, title: "Photo tagging", subtitle: "Correct what exp. reads") {
+                        Toggle("Photo tagging", isOn: Bindable(model.tagging).isOn)
+                            .labelsHidden()
+                            .accessibilityIdentifier("settings.photoTagging")
+                    }
+                    if model.tagging.isOn {
+                        NavigationLink(value: SettingsRoute.tagPhotos) {
+                            SubSettingRow(title: "Tag photos") {
+                                PillLabel(text: "\(model.tagging.entries.count) tagged", symbol: "chevron.right")
+                            }
+                        }
+                        .navigationLinkIndicatorVisibility(.hidden)
+                        .accessibilityIdentifier("settings.tagPhotos")
+                    }
                     Button(role: .destructive) { confirmReset = true } label: {
                         Text("Reset app")
                             .font(.bodyMedium)
@@ -42,12 +56,12 @@ struct SettingsTab: View {
                             Task { await model.resetForDevelopment() }
                         }
                     } message: {
-                        Text("Deletes your experiences, API keys and settings, and starts onboarding again, where exp. asks about each source again. iOS remembers its own permission answers until the app is deleted.")
+                        Text("Deletes your experiences, photo tags, API keys and settings, and starts onboarding again, where exp. asks about each source again. iOS remembers its own permission answers until the app is deleted.")
                     }
                 } header: {
                     SectionHeader("Developer")
                 } footer: {
-                    SectionFooter("Only in developer builds. Starts exp. again from onboarding.")
+                    SectionFooter("Only in developer builds. Photo tagging adds tools to every photo, so you can correct exp. and export the result for Claude. Reset app starts again from onboarding.")
                 }
                 #endif
                 Section {
@@ -76,6 +90,9 @@ struct SettingsTab: View {
                 case .lookback: LookbackView()
                 case .failed: FailedPhotosView()
                 case .usage: UsageView()
+                #if DEBUG
+                case .tagPhotos: TagPhotosView()
+                #endif
                 }
             }
             .sheet(isPresented: $showPhotoAccess) {
@@ -491,6 +508,9 @@ enum SettingsRoute: Hashable {
     case lookback
     case failed
     case usage
+    #if DEBUG
+    case tagPhotos
+    #endif
 }
 
 private enum SettingsPrompt: String, Identifiable {

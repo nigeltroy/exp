@@ -9,8 +9,8 @@ import UIKit
 struct PhotoViewer: View {
     let photos: [SourcePhoto]
     var startIndex: Int = 0
-    /// The experience whose detail opened the viewer ("Viewing" in the panel).
-    let current: Experience
+    /// The experience whose detail opened the viewer ("Viewing" in the panel), if one did.
+    var current: Experience?
     /// The experiences found in a picture, by its group ID (`SourcePhoto.groupID`).
     var experiencesInPhoto: (String) -> [Experience] = { _ in [] }
     /// Opens another experience's detail (the viewer closes first).
@@ -149,7 +149,7 @@ private struct ViewerPage: View {
 /// The bottom panel listing the experiences in the photo on screen.
 private struct ExperiencesInPhotoPanel: View {
     let experiences: [Experience]
-    let current: Experience
+    let current: Experience?
     let onOpen: (Experience) -> Void
 
     var body: some View {
@@ -162,7 +162,7 @@ private struct ExperiencesInPhotoPanel: View {
                 .padding(.bottom, 4)
                 .accessibilityAddTraits(.isHeader)
             ForEach(experiences) { experience in
-                let isCurrent = experience.id == current.id
+                let isCurrent = experience.id == current?.id
                 Button { if !isCurrent { onOpen(experience) } } label: {
                     HStack(spacing: 12) {
                         CategoryDot(category: experience.category, size: 30)

@@ -15,6 +15,10 @@ final class AppModel {
     let scanner: PhotoScanner
     let usage: UsageLedger
     let container: ModelContainer
+    #if DEBUG
+    /// Settings › Developer › Photo tagging.
+    let tagging: PhotoTagging
+    #endif
 
     @ObservationIgnored let pipeline: ExperiencePipeline
     @ObservationIgnored let nearby = NearbyMonitor()
@@ -31,7 +35,7 @@ final class AppModel {
             guard let toast, toast != oldValue else { return }
             AccessibilityNotification.Announcement(toast.text).post()
             Task { [weak self] in
-                try? await Task.sleep(for: Self.toastDuration)
+                try? await Task.sleep(for: max(Self.toastDuration, toast.duration ?? .zero))
                 if self?.toast == toast { self?.toast = nil }
             }
         }
@@ -83,6 +87,9 @@ final class AppModel {
         self.scanner = PhotoScanner()
         self.usage = UsageLedger()
         self.pipeline = ExperiencePipeline(preferences: preferences)
+        #if DEBUG
+        self.tagging = PhotoTagging(container: container)
+        #endif
 
         scanner.configure(container: container, pipeline: pipeline) { [weak location] in location?.lastLocation }
         scanner.isEnabled = { [weak preferences] in preferences?.photosEnabled ?? true }
@@ -97,6 +104,13 @@ final class AppModel {
         // Checked before every paid request, so shared items and Retry stop at the limit too.
         pipeline.limitReachedUntil = { [weak usage] provider in usage?.pausedUntil(for: provider) }
         usage.listen()
+        #if DEBUG
+        pipeline.onTrace = { [weak tagging] key, trace in tagging?.note(trace, for: key) }
+        tagging.onExperiencesChanged = { [weak self] in
+            guard let self else { return }
+            Task { await self.refreshPlans() }
+        }
+        #endif
         nearby.onFirstNudgeDue = { [weak self] in self?.askForAlwaysIfDue() }
     }
 
@@ -110,6 +124,7 @@ final class AppModel {
             scanner.seedScanningForUITests(rescanning: card == "rescanning")
         }
         if UserDefaults.standard.bool(forKey: "uitest.seedMissingPhoto") { seedMissingPhotoForUITests() }
+        if UserDefaults.standard.bool(forKey: "uitest.seedTagging") { tagging.seedForUITests() }
         #endif
         await permissions.refresh()
         await nearby.start()
@@ -156,6 +171,9 @@ final class AppModel {
         lastShareRetryTask = nil
         retryingShares = []
         await scanner.cancel()
+        #if DEBUG
+        await tagging.reset()
+        #endif
         let context = container.mainContext
         try? context.delete(model: Experience.self)
         try? context.delete(model: ScannedPhoto.self)

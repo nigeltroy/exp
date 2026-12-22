@@ -563,7 +563,7 @@ final class PhotoScanner: NSObject, PHPhotoLibraryChangeObserver {
     }
 
     /// The photo at up to 1600 px, downloading it from iCloud if needed, or the error PhotoKit gave.
-    private nonisolated static func loadImage(for asset: PHAsset) async -> (UIImage?, NSError?) {
+    nonisolated static func loadImage(for asset: PHAsset) async -> (UIImage?, NSError?) {
         let options = PHImageRequestOptions()
         options.deliveryMode = .highQualityFormat
         options.resizeMode = .fast
