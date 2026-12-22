@@ -8,7 +8,7 @@ final class ExperienceUITests: XCTestCase {
     override func setUpWithError() throws {
         continueAfterFailure = false
         app = XCUIApplication()
-        app.launchArguments += ["-onboarding.completed", "YES", "-uitest.seedExperiences", "YES", "-filter.showPast", "NO"]
+        app.launchArguments += ["-onboarding.completed", "YES", "-uitest.seedExperiences", "YES", "-filter.showPast", "NO", "-uitest.toastSeconds", "15"]
         app.launch()
         app.tabBars.buttons["To-do"].tap()
         XCTAssertTrue(app.staticTexts["Corduroy Lounge"].waitForExistence(timeout: 5))
@@ -42,6 +42,31 @@ final class ExperienceUITests: XCTestCase {
 
         leaveSearch()
         app.buttons["todo.showPast"].tap()
+    }
+
+    func testReportingNotAPlaceRemovesItAndUndoBringsItBack() throws {
+        app.staticTexts["Corduroy Lounge"].tap()
+        let report = app.buttons["detail.report"]
+        for _ in 0..<4 where !report.isHittable { app.swipeUp() }
+        report.tap()
+
+        let send = app.buttons["report.send"]
+        XCTAssertTrue(send.waitForExistence(timeout: 3))
+        XCTAssertFalse(send.isEnabled, "Send waits for a reason")
+        app.buttons["report.reason.notPlace"].tap()
+        XCTAssertTrue(send.isEnabled)
+        snapshot("Report – not a place")
+        send.tap()
+
+        XCTAssertTrue(app.buttons["toast.undo"].waitForExistence(timeout: 3), "A toast with Undo should show")
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: app.staticTexts["Corduroy Lounge"])
+        XCTAssertEqual(XCTWaiter().wait(for: [gone], timeout: 3), .completed, "The reported experience should be removed")
+        let screen = app.windows.firstMatch.frame
+        let toastFrame = app.otherElements["toast"].firstMatch.frame
+        XCTAssertEqual(screen.maxY - toastFrame.maxY, 104, accuracy: 1.5, "The toast sits 104 pt above the screen's bottom edge")
+        snapshot("Report – removed toast")
+        app.buttons["toast.undo"].tap()
+        XCTAssertTrue(app.staticTexts["Corduroy Lounge"].waitForExistence(timeout: 3), "Undo should bring it back")
     }
 
     private func leaveSearch() {
@@ -105,6 +130,77 @@ final class ExperienceUITests: XCTestCase {
         row.tap()
         XCTAssertTrue(app.buttons["photoViewer.close"].waitForNonExistence(timeout: 4), "The viewer should close")
         XCTAssertTrue(app.navigationBars["Bread & Butter"].waitForExistence(timeout: 4), "Picking it in the panel should open its detail")
+    }
+
+    /// Reporting from the Map's sheet and keeping the experience: the thank-you shows over the sheet.
+    func testReportFromTheMapSheetShowsTheToastOverIt() throws {
+        app.terminate()
+        app.launchArguments += ["-uitest.openOnMap", "Corduroy Lounge"]
+        app.launch()
+        let report = app.buttons["detail.report"]
+        XCTAssertTrue(app.navigationBars["Corduroy Lounge"].waitForExistence(timeout: 5), "The Map sheet should open")
+        for _ in 0..<4 where !report.isHittable { app.swipeUp() }
+        report.tap()
+        app.buttons["report.reason.category"].tap()
+        let remove = app.switches["report.remove"]
+        for _ in 0..<4 where !(remove.exists && remove.isHittable) { app.swipeUp() }
+        XCTAssertEqual(remove.value as? String, "0", "Remove starts off for Wrong category")
+        app.buttons["report.send"].tap()
+        let toast = app.staticTexts["Thanks for the report."]
+        XCTAssertTrue(toast.waitForExistence(timeout: 3), "The toast should show")
+        XCTAssertEqual(app.staticTexts.matching(identifier: "Thanks for the report.").count, 1, "One toast, not one per layer")
+        XCTAssertTrue(toast.isHittable, "The toast should be over the sheet, not behind it")
+        XCTAssertTrue(app.navigationBars["Corduroy Lounge"].exists, "Keeping it leaves the detail open")
+        snapshot("Report – kept, toast over the Map sheet")
+    }
+
+    /// Removing from the Map's sheet closes it; Undo must outlast that.
+    func testUndoSurvivesTheMapSheetClosing() throws {
+        app.terminate()
+        app.launchArguments += ["-uitest.openOnMap", "Corduroy Lounge"]
+        app.launch()
+        let report = app.buttons["detail.report"]
+        XCTAssertTrue(app.navigationBars["Corduroy Lounge"].waitForExistence(timeout: 5), "The Map sheet should open")
+        for _ in 0..<4 where !report.isHittable { app.swipeUp() }
+        report.tap()
+        app.buttons["report.reason.notPlace"].tap()
+        app.buttons["report.send"].tap()
+        XCTAssertTrue(app.navigationBars["Corduroy Lounge"].waitForNonExistence(timeout: 4), "Removing closes the sheet")
+        sleep(2)
+        let undo = app.buttons["toast.undo"]
+        XCTAssertTrue(undo.exists, "Undo should still be there 2 s after the sheet closed")
+        undo.tap()
+        app.tabBars.buttons["To-do"].tap()
+        XCTAssertTrue(app.staticTexts["Corduroy Lounge"].waitForExistence(timeout: 3), "Undo should bring it back")
+    }
+
+    /// Screens for the PR description: a detail with another find from the same photo, Report an issue from the
+    /// detail and from a To-do row's menu, and the sheet with a reason picked.
+    func testScreensForReportAndSeveralExperiencesPerPhoto() throws {
+        app.staticTexts["Hollow Oak"].tap()
+        let companion = app.buttons.matching(identifier: "detail.alsoInPhoto.row").firstMatch
+        XCTAssertTrue(companion.waitForExistence(timeout: 3))
+        XCTAssertEqual(companion.frame.height, 60, accuracy: 1.5, "Also in this photo rows are 60 pt, as on the board")
+        snapshot("Detail – also in this photo")
+        let report = app.buttons["detail.report"]
+        for _ in 0..<4 where !report.isHittable { app.swipeUp() }
+        snapshot("Detail – Report an issue")
+        app.navigationBars.buttons.firstMatch.tap()
+
+        let row = app.staticTexts["Hollow Oak"]
+        XCTAssertTrue(row.waitForExistence(timeout: 3))
+        row.press(forDuration: 1.2)
+        let menuItem = app.buttons["Report an issue"]
+        XCTAssertTrue(menuItem.waitForExistence(timeout: 3), "The row's menu should offer Report an issue")
+        snapshot("To-do – row menu")
+        menuItem.tap()
+        let send = app.buttons["report.send"]
+        XCTAssertTrue(send.waitForExistence(timeout: 3))
+        snapshot("Report – sheet")
+        XCTAssertEqual(app.buttons["report.reason.category"].frame.height, 48, accuracy: 1.5, "Reasons are 48 pt rows, as on the board")
+        app.buttons["report.reason.category"].tap()
+        snapshot("Report – wrong category picked")
+        app.buttons["Cancel"].tap()
     }
 
     private func snapshot(_ name: String) {

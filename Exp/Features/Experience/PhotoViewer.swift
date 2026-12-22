@@ -62,6 +62,9 @@ struct PhotoViewer: View {
                 }
                 .padding(.horizontal, 12)
                 .padding(.bottom, 34)
+                // 34 pt from the screen's bottom edge, not from above the home indicator.
+                .frame(maxHeight: .infinity, alignment: .bottom)
+                .ignoresSafeArea(.container, edges: .bottom)
                 .transition(.opacity)
             }
         }
@@ -188,7 +191,8 @@ private struct ExperiencesInPhotoPanel: View {
                     .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
-                .disabled(isCurrent)
+                // Not .disabled: that fades the row, and the design shows "Viewing" at full strength.
+                .allowsHitTesting(!isCurrent)
                 .accessibilityIdentifier("photoViewer.panel.row")
             }
         }

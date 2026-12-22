@@ -75,7 +75,7 @@ final class ExperiencePipeline {
             url: url,
             capturedAt: capturedAt
         )
-        let extracted = try await extract(input)
+        let (extracted, provider) = try await extract(input)
         guard !extracted.isEmpty else { return Outcome() }
 
         let thumbnail = await Self.encode(image, maxDimension: 360)
@@ -99,6 +99,7 @@ final class ExperiencePipeline {
             experience.placeID = place?.identifier
             experience.featurePrint = featurePrint
             experience.sharedImageID = sharedImageID
+            experience.foundBy = provider.rawValue
             outcome.finds.append(try save(experience, into: context))
         }
         return outcome
@@ -108,7 +109,8 @@ final class ExperiencePipeline {
     func process(sharedText: String?, url: URL?, nearby: CLLocation?, into context: ModelContext) async throws -> Outcome {
         let input = ExtractionInput(sharedText: sharedText, url: url)
         var outcome = Outcome()
-        for item in try await extract(input) {
+        let (items, provider) = try await extract(input)
+        for item in items {
             let place = await PlaceResolver.resolve(item, near: nearby)
             let experience = Experience(
                 name: item.name,
@@ -122,6 +124,7 @@ final class ExperiencePipeline {
                 sourceURL: url
             )
             experience.placeID = place?.identifier
+            experience.foundBy = provider.rawValue
             outcome.finds.append(try save(experience, into: context))
         }
         return outcome
@@ -142,16 +145,26 @@ final class ExperiencePipeline {
         return Outcome.Find(experience: experience)
     }
 
-    private func extract(_ input: ExtractionInput) async throws -> [ExtractedExperience] {
+    private func extract(_ input: ExtractionInput) async throws -> (items: [ExtractedExperience], provider: AIProvider) {
         let extractor = activeExtractor
+        let provider = Self.provider(of: extractor)
         do {
-            return ExtractedExperience.usable(try await extractor.extract(from: input))
+            return (ExtractedExperience.usable(try await extractor.extract(from: input)), provider)
         } catch {
             // A provider failed (network, quota, bad key): fall back to reading on device.
             if !(extractor is AppleExtractor), AppleExtractor.isAvailable {
-                return ExtractedExperience.usable(try await AppleExtractor().extract(from: input))
+                return (ExtractedExperience.usable(try await AppleExtractor().extract(from: input)), .apple)
             }
             throw error
+        }
+    }
+
+    private static func provider(of extractor: any ExperienceExtractor) -> AIProvider {
+        switch extractor {
+        case is ClaudeExtractor: .claude
+        case is GeminiExtractor: .gemini
+        case is OpenAIExtractor: .openai
+        default: .apple
         }
     }
 

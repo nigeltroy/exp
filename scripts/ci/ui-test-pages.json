@@ -3,7 +3,7 @@
     "MapTab", "TodoTab", "SearchTab", "SettingsTab",
     "ExperienceDetailView", "PhotoViewer",
     "HomeLocationView", "PhotoAccessSheet", "GoogleAccountsSheet",
-    "ProviderPickerView", "APIKeysView", "FAQView",
+    "ProviderPickerView", "APIKeysView", "FAQView", "ReportSheet", "ToastOverlay",
     "OnboardingFlow", "WelcomeStep", "HowItWorksStep", "PrivacyStep",
     "SourcesStep", "RemindersStep", "NearbyStep", "DoneStep"
   ],
@@ -13,6 +13,11 @@
     "ExperienceUITests/testPastEventsAreHiddenByDefaultOnEveryTab": ["TodoTab", "SearchTab"],
     "ExperienceUITests/testDetailUsesGeneralCategoryAndExploredWording": ["TodoTab", "ExperienceDetailView"],
     "ExperienceUITests/testPhotoOpensFullScreen": ["TodoTab", "ExperienceDetailView", "PhotoViewer"],
+    "ExperienceUITests/testReportingNotAPlaceRemovesItAndUndoBringsItBack": ["TodoTab", "ExperienceDetailView", "ReportSheet", "ToastOverlay"],
+    "ExperienceUITests/testUndoSurvivesTheMapSheetClosing": ["MapTab", "ExperienceDetailView", "ReportSheet", "ToastOverlay", "TodoTab"],
+    "ExperienceUITests/testReportFromTheMapSheetShowsTheToastOverIt": ["MapTab", "ExperienceDetailView", "ReportSheet", "ToastOverlay"],
+    "MissingPhotoUITests/testDeletedSourcePhotoShowsThePlaceholder": ["TodoTab", "ExperienceDetailView"],
+    "ExperienceUITests/testScreensForReportAndSeveralExperiencesPerPhoto": ["TodoTab", "ExperienceDetailView", "ReportSheet"],
     "ExperienceUITests/testOpeningAnotherExperienceFromThePhotoViewer": ["TodoTab", "ExperienceDetailView", "PhotoViewer"],
 
     "SettingsUITests/testResetConfirmationIsAnchoredToResetButton": ["SettingsTab"],

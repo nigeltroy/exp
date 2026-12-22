@@ -45,6 +45,14 @@ struct MapTab: View {
         }
         .animation(.smooth, value: cardState)
         .task { await applyFallbackIfNeeded() }
+        #if DEBUG
+        // UI tests: `-uitest.openOnMap <name>` opens that experience's sheet, as tapping its pin would.
+        .task {
+            guard let name = UserDefaults.standard.string(forKey: "uitest.openOnMap") else { return }
+            try? await Task.sleep(for: .milliseconds(500))
+            selected = allExperiences.first { $0.name == name }
+        }
+        #endif
         .sheet(item: $selected) { experience in
             NavigationStack {
                 ExperienceDetailView(experience: experience)
@@ -53,6 +61,8 @@ struct MapTab: View {
                         ExperienceDetailView(experience: other)
                     }
             }
+            // Toasts from the detail (Report an issue) show over the sheet, not behind it.
+            .toastOverlay(inSheet: true)
             .presentationDetents([.medium, .large])
         }
     }

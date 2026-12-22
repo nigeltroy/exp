@@ -16,6 +16,7 @@ struct TodoTab: View {
     @Environment(Preferences.self) private var preferences
     @Query(sort: \Experience.createdAt, order: .reverse) private var experiences: [Experience]
     @State private var filter: Filter = .toTry
+    @State private var reporting: Experience?
 
     private var visible: [Experience] {
         let filtered = experiences.filter { $0.isDone == (filter == .done) && (preferences.showPastEvents || !$0.isPast()) }
@@ -45,6 +46,9 @@ struct TodoTab: View {
                             }
                             .tint(.cobalt)
                         }
+                        .contextMenu {
+                            Button("Report an issue", systemImage: "flag") { reporting = experience }
+                        }
                         .swipeActions(edge: .trailing) {
                             Button("Delete", systemImage: "trash", role: .destructive) {
                                 context.delete(experience)
@@ -68,6 +72,9 @@ struct TodoTab: View {
             .toolbarTitleDisplayMode(.inlineLarge)
             .navigationDestination(for: Experience.self) { experience in
                 ExperienceDetailView(experience: experience)
+            }
+            .sheet(item: $reporting) { experience in
+                ReportSheet(experience: experience)
             }
         }
         .tabTitleDrop(background: .white)
