@@ -62,7 +62,7 @@ struct MapTab: View {
                     }
             }
             // Toasts from the detail (Report an issue) show over the sheet, not behind it.
-            .toastOverlay()
+            .toastOverlay(inSheet: true)
             .presentationDetents([.medium, .large])
         }
     }

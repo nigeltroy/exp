@@ -36,6 +36,10 @@ final class AppModel {
         }
     }
 
+    /// Sheets showing their own toast overlay. While one is open, the app's overlay (under the sheet) stays empty, so
+    /// the toast is drawn once, on top.
+    var sheetToastHosts = 0
+
     /// 4 s. UI tests can lengthen it (`-uitest.toastSeconds 15`) so a slow simulator doesn't miss Undo.
     private static var toastDuration: Duration {
         #if DEBUG

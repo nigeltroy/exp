@@ -145,6 +145,7 @@ final class ExperienceUITests: XCTestCase {
         app.buttons["report.send"].tap()
         let toast = app.staticTexts["Thanks for the report."]
         XCTAssertTrue(toast.waitForExistence(timeout: 3), "The toast should show")
+        XCTAssertEqual(app.staticTexts.matching(identifier: "Thanks for the report.").count, 1, "One toast, not one per layer")
         XCTAssertTrue(toast.isHittable, "The toast should be over the sheet, not behind it")
         XCTAssertTrue(app.navigationBars["Corduroy Lounge"].exists, "Keeping it leaves the detail open")
         snapshot("Report – kept, toast over the Map sheet")

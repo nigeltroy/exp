@@ -48,12 +48,18 @@ struct ToastView: View {
 }
 
 /// Shows `AppModel.toast`. Display only: AppModel times it and announces it.
+/// The app's overlay steps aside while a sheet has its own, so the toast shows once, over the sheet.
 struct ToastOverlay: ViewModifier {
     @Environment(AppModel.self) private var model
+    let inSheet: Bool
+
+    private var shown: ToastMessage? {
+        inSheet || model.sheetToastHosts == 0 ? model.toast : nil
+    }
 
     func body(content: Content) -> some View {
         content.overlay(alignment: .bottom) {
-            if let toast = model.toast {
+            if let toast = shown {
                 ToastView(toast: toast) {
                     toast.undo?()
                     model.toast = nil
@@ -61,10 +67,13 @@ struct ToastOverlay: ViewModifier {
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
-        .animation(.smooth, value: model.toast)
+        .animation(.smooth, value: shown)
+        .onAppear { if inSheet { model.sheetToastHosts += 1 } }
+        .onDisappear { if inSheet { model.sheetToastHosts -= 1 } }
     }
 }
 
 extension View {
-    func toastOverlay() -> some View { modifier(ToastOverlay()) }
+    /// `inSheet: true` on a sheet's content: its toasts then show over the sheet instead of behind it.
+    func toastOverlay(inSheet: Bool = false) -> some View { modifier(ToastOverlay(inSheet: inSheet)) }
 }
