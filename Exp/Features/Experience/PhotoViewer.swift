@@ -2,31 +2,41 @@ import Photos
 import SwiftUI
 import UIKit
 
-/// Full-screen source photo: pinch or double-tap to zoom, drag to pan, swipe down or tap Close to dismiss.
-/// Loads the original from the photo library when exp. still has access, else shows the saved thumbnail.
+/// Full-screen source photos: pinch or double-tap to zoom, drag to pan, swipe down or tap Close to dismiss.
+/// With several photos (a merged experience) it pages between them. When the photo holds more than one
+/// experience, a panel at the bottom lists them; it hides while zoomed in.
+/// Loads each original from the photo library when exp. still has access, else shows the saved thumbnail.
 struct PhotoViewer: View {
-    let assetID: String?
-    let thumbnail: UIImage
+    let photos: [SourcePhoto]
+    var startIndex: Int = 0
+    /// The experience whose detail opened the viewer ("Viewing" in the panel).
+    let current: Experience
+    /// The experiences found in a photo, by its asset ID.
+    var experiencesInPhoto: (String) -> [Experience] = { _ in [] }
+    /// Opens another experience's detail (the viewer closes first).
+    var onOpen: (Experience) -> Void = { _ in }
+
     @Environment(\.dismiss) private var dismiss
-    @State private var image: UIImage?
+    @State private var page = 0
     @State private var dragOffset: CGFloat = 0
+    @State private var isZoomed = false
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
             Color.black.ignoresSafeArea()
                 .opacity(1 - min(abs(dragOffset) / 400, 0.6))
 
-            ZoomableImage(image: image ?? thumbnail, onSwipeDown: { offset, ended in
-                if ended {
-                    if offset > 120 { dismiss() } else { withAnimation(.snappy) { dragOffset = 0 } }
-                } else {
-                    dragOffset = offset
+            TabView(selection: $page) {
+                ForEach(Array(photos.enumerated()), id: \.offset) { index, photo in
+                    ViewerPage(photo: photo, onSwipeDown: swipedDown, onZoom: { isZoomed = $0 })
+                        .accessibilityLabel(photos.count > 1 ? "Photo \(index + 1) of \(photos.count)" : "Source photo")
+                        .accessibilityHint("Pinch or double-tap to zoom")
+                        .tag(index)
                 }
-            })
+            }
+            .tabViewStyle(.page(indexDisplayMode: photos.count > 1 && !isZoomed ? .automatic : .never))
             .offset(y: dragOffset)
             .ignoresSafeArea()
-            .accessibilityLabel("Source photo")
-            .accessibilityHint("Pinch or double-tap to zoom")
 
             Button { dismiss() } label: {
                 Image(systemName: "xmark")
@@ -41,8 +51,34 @@ struct PhotoViewer: View {
             .accessibilityLabel("Close")
             .accessibilityIdentifier("photoViewer.close")
         }
+        .overlay(alignment: .bottom) {
+            if inPhoto.count >= 2, !isZoomed, dragOffset == 0 {
+                ExperiencesInPhotoPanel(experiences: inPhoto, current: current) { other in
+                    dismiss()
+                    onOpen(other)
+                }
+                .padding(.horizontal, 12)
+                .padding(.bottom, 34)
+                .transition(.opacity)
+            }
+        }
+        .animation(.smooth(duration: 0.2), value: isZoomed)
         .statusBarHidden()
-        .task { image = await Self.loadOriginal(assetID) }
+        .onAppear { page = min(startIndex, max(photos.count - 1, 0)) }
+    }
+
+    /// The experiences in the photo on screen.
+    private var inPhoto: [Experience] {
+        guard photos.indices.contains(page), let assetID = photos[page].assetID else { return [] }
+        return experiencesInPhoto(assetID)
+    }
+
+    private func swipedDown(_ offset: CGFloat, _ ended: Bool) {
+        if ended {
+            if offset > 120 { dismiss() } else { withAnimation(.snappy) { dragOffset = 0 } }
+        } else {
+            dragOffset = offset
+        }
     }
 
     /// The full-size photo, or nil if it's gone or access was removed.
@@ -63,13 +99,101 @@ struct PhotoViewer: View {
     }
 }
 
+/// One photo in the viewer: the saved thumbnail first, then the original once loaded; the missing placeholder
+/// if it's gone.
+private struct ViewerPage: View {
+    let photo: SourcePhoto
+    let onSwipeDown: (CGFloat, Bool) -> Void
+    let onZoom: (Bool) -> Void
+    @State private var original: UIImage?
+    @State private var isMissing = false
+
+    var body: some View {
+        Group {
+            if let image = original ?? photo.thumbnail.flatMap(UIImage.init(data:)) {
+                ZoomableImage(image: image, onSwipeDown: onSwipeDown, onZoom: onZoom)
+            } else if isMissing {
+                MissingPhotoPlaceholder(style: .large, cornerRadius: 0)
+                    .frame(maxWidth: 358, maxHeight: 240)
+                    .clipShape(.rect(cornerRadius: Radius.tile, style: .continuous))
+            } else {
+                ProgressView().tint(.white)
+            }
+        }
+        .task(id: photo) {
+            original = await PhotoViewer.loadOriginal(photo.assetID)
+            isMissing = original == nil && photo.thumbnail == nil
+        }
+    }
+}
+
+/// The bottom panel listing the experiences in the photo on screen.
+private struct ExperiencesInPhotoPanel: View {
+    let experiences: [Experience]
+    let current: Experience
+    let onOpen: (Experience) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("\(experiences.count) experiences in this photo")
+                .font(.body(13, weight: .semibold, relativeTo: .footnote))
+                .foregroundStyle(.white.opacity(0.75))
+                .padding(.top, 10)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 4)
+                .accessibilityAddTraits(.isHeader)
+            ForEach(experiences) { experience in
+                let isCurrent = experience.id == current.id
+                Button { if !isCurrent { onOpen(experience) } } label: {
+                    HStack(spacing: 12) {
+                        CategoryDot(category: experience.category, size: 30)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(experience.name)
+                                .font(.rowTitle)
+                                .foregroundStyle(.white)
+                            Text(experience.rowDetail(here: nil))
+                                .font(.caption)
+                                .foregroundStyle(.white.opacity(0.75))
+                        }
+                        Spacer(minLength: 0)
+                        if isCurrent {
+                            Text("Viewing")
+                                .font(.caption)
+                                .foregroundStyle(.white.opacity(0.75))
+                        } else {
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(.white.opacity(0.6))
+                        }
+                    }
+                    .frame(minHeight: 56 - 12)
+                    .padding(.vertical, 6)
+                    .padding(.horizontal, 16)
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .disabled(isCurrent)
+                .accessibilityIdentifier("photoViewer.panel.row")
+            }
+        }
+        .padding(.vertical, 6)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.ultraThinMaterial, in: .rect(cornerRadius: 28, style: .continuous))
+        .background(Color(red: 44 / 255, green: 44 / 255, blue: 52 / 255).opacity(0.82),
+                    in: .rect(cornerRadius: 28, style: .continuous))
+        .environment(\.colorScheme, .dark)
+    }
+}
+
 /// UIScrollView-backed zoom: pinch, double-tap to zoom in and out, and pan while zoomed.
 /// A downward drag at normal zoom reports its offset so the viewer can close.
 private struct ZoomableImage: UIViewRepresentable {
     let image: UIImage
     let onSwipeDown: (CGFloat, Bool) -> Void
+    /// True while zoomed in above 1×.
+    var onZoom: (Bool) -> Void = { _ in }
 
-    func makeCoordinator() -> Coordinator { Coordinator(onSwipeDown: onSwipeDown) }
+    func makeCoordinator() -> Coordinator { Coordinator(onSwipeDown: onSwipeDown, onZoom: onZoom) }
 
     func makeUIView(context: Context) -> UIScrollView {
         let scrollView = LayoutReportingScrollView()
@@ -104,6 +228,7 @@ private struct ZoomableImage: UIViewRepresentable {
 
     func updateUIView(_ scrollView: UIScrollView, context: Context) {
         context.coordinator.onSwipeDown = onSwipeDown
+        context.coordinator.onZoom = onZoom
         if context.coordinator.imageView?.image !== image {
             context.coordinator.imageView?.image = image
         }
@@ -112,11 +237,16 @@ private struct ZoomableImage: UIViewRepresentable {
 
     final class Coordinator: NSObject, UIScrollViewDelegate, UIGestureRecognizerDelegate {
         var onSwipeDown: (CGFloat, Bool) -> Void
+        var onZoom: (Bool) -> Void
+        private var wasZoomed = false
         weak var imageView: UIImageView?
         weak var scrollView: UIScrollView?
         private var lastSize: CGSize = .zero
 
-        init(onSwipeDown: @escaping (CGFloat, Bool) -> Void) { self.onSwipeDown = onSwipeDown }
+        init(onSwipeDown: @escaping (CGFloat, Bool) -> Void, onZoom: @escaping (Bool) -> Void) {
+            self.onSwipeDown = onSwipeDown
+            self.onZoom = onZoom
+        }
 
         func layout() {
             guard let scrollView, let imageView else { return }
@@ -131,7 +261,14 @@ private struct ZoomableImage: UIViewRepresentable {
 
         func viewForZooming(in scrollView: UIScrollView) -> UIView? { imageView }
 
-        func scrollViewDidZoom(_ scrollView: UIScrollView) { centre() }
+        func scrollViewDidZoom(_ scrollView: UIScrollView) {
+            centre()
+            let zoomed = scrollView.zoomScale > 1.01
+            if zoomed != wasZoomed {
+                wasZoomed = zoomed
+                onZoom(zoomed)
+            }
+        }
 
         private func centre() {
             guard let scrollView, let imageView else { return }

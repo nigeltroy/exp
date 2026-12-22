@@ -180,3 +180,34 @@ struct DuplicateFinderTests {
         #expect(DuplicateFinder.existing(matching: key, featurePrint: nil, in: context) == nil)
     }
 }
+
+/// What a merge adds, and how the detail and the Map card describe it.
+@MainActor
+struct MergeAndSourceTests {
+    @Test func mergeReportsWhatItFilledAndKeepsBothPhotos() {
+        let saved = Experience(name: "Hollow Oak Furniture", summary: "Furniture store", category: .furniture,
+                               source: .photo, sourceAssetID: "photo-1")
+        let new = Experience(name: "Hollow Oak Furniture", summary: "Furniture", category: .furniture,
+                             address: "1012 Queen St E", openingHours: "Mon–Sat 10 AM–7 PM", source: .photo,
+                             sourceAssetID: "photo-2")
+        let filled = DuplicateFinder.merge(new, into: saved)
+        #expect(filled == [.address, .openingHours])
+        #expect(saved.sourceAssetIDs == ["photo-1", "photo-2"])
+        // The same photo again adds nothing.
+        DuplicateFinder.merge(new, into: saved)
+        #expect(saved.sourceAssetIDs == ["photo-1", "photo-2"])
+    }
+
+    @Test func mergeSentences() {
+        #expect(MergedField.sentence([], name: "Hay") == "It was already on your map.")
+        #expect(MergedField.sentence([.openingHours], name: "Hollow Oak Furniture") == "Added its opening hours to Hollow Oak Furniture.")
+        #expect(MergedField.sentence([.address, .openingHours], name: "Hay") == "Added its address and opening hours to Hay.")
+    }
+
+    @Test func foundLabels() {
+        #expect(Experience.foundLabel(source: .photo, photoCount: 1, foundInPhoto: 1) == "From a photo")
+        #expect(Experience.foundLabel(source: .photo, photoCount: 1, foundInPhoto: 3) == "From a photo · 3 found")
+        #expect(Experience.foundLabel(source: .screenshot, photoCount: 1, foundInPhoto: 2) == "From a screenshot · 2 found")
+        #expect(Experience.foundLabel(source: .photo, photoCount: 3, foundInPhoto: 2) == "From 3 photos")
+    }
+}

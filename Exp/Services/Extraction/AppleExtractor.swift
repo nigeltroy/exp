@@ -4,9 +4,9 @@ import ImageIO
 import CoreGraphics
 
 /// Guided-generation schema for Apple's on-device model.
-@Generable(description: "One experience found in a photo, screenshot or shared post")
+@Generable(description: "One experience in a photo, screenshot or shared post")
 nonisolated struct GeneratedExperience {
-    @Guide(description: "True only if the input shows one specific shop, brand, venue, restaurant, market or event someone might want to visit or try")
+    @Guide(description: "True only if this is one specific shop, brand, venue, restaurant, market or event someone might want to visit or try")
     var isExperience: Bool
 
     @Guide(description: "The proper name as written, or an empty string")
@@ -28,6 +28,13 @@ nonisolated struct GeneratedExperience {
     var eventDate: String
 }
 
+/// Guided-generation schema for everything one input shows.
+@Generable(description: "The experiences found in a photo, screenshot or shared post")
+nonisolated struct GeneratedExperienceList {
+    @Guide(description: "Each specific experience shown, most prominent first. Empty if there is none.", .maximumCount(5))
+    var experiences: [GeneratedExperience]
+}
+
 /// Default extractor: Apple Foundation Models on device, given the photo itself plus what Vision read from it
 /// (iOS 27 multimodal prompting). Nothing leaves the iPhone.
 nonisolated struct AppleExtractor: ExperienceExtractor {
@@ -36,7 +43,7 @@ nonisolated struct AppleExtractor: ExperienceExtractor {
         return false
     }
 
-    func extract(from input: ExtractionInput) async throws -> ExtractedExperience? {
+    func extract(from input: ExtractionInput) async throws -> [ExtractedExperience] {
         guard Self.isAvailable else { throw ExtractionError.modelUnavailable }
 
         let prompt = ExtractionPrompt.userPrompt(for: input)
@@ -53,34 +60,36 @@ nonisolated struct AppleExtractor: ExperienceExtractor {
             return try await generate(prompt: prompt, image: nil)
         } catch {
             // Context, guardrail, refusal or language: this photo can't be read on device, so it's read with
-            // nothing found. Rate limits and timeouts are rethrown so the scan counts them as a failed try.
+            // nothing found. Rate limits and timeouts are rethrown for the scan to handle.
             guard AppleFailure(error).action == .skipPhoto else { throw AppleFailure.mapped(error) }
-            return nil
+            return []
         }
     }
 
     /// A fresh session per photo keeps each request independent and the context small.
-    private func generate(prompt: String, image: CGImage?) async throws -> ExtractedExperience {
+    private func generate(prompt: String, image: CGImage?) async throws -> [ExtractedExperience] {
         let session = LanguageModelSession(instructions: ExtractionPrompt.instructions)
         let options = GenerationOptions(samplingMode: .greedy)
-        let generated: GeneratedExperience
+        let generated: GeneratedExperienceList
         if let image {
-            generated = try await session.respond(generating: GeneratedExperience.self, options: options) {
+            generated = try await session.respond(generating: GeneratedExperienceList.self, options: options) {
                 prompt
                 Attachment(image).label("photo")
             }.content
         } else {
-            generated = try await session.respond(to: prompt, generating: GeneratedExperience.self, options: options).content
+            generated = try await session.respond(to: prompt, generating: GeneratedExperienceList.self, options: options).content
         }
-        return ExtractedExperience(
-            isExperience: generated.isExperience,
-            name: generated.name,
-            summary: generated.summary,
-            category: generated.category,
-            address: generated.address,
-            openingHours: generated.openingHours,
-            eventDate: generated.eventDate
-        )
+        return generated.experiences.map { item in
+            ExtractedExperience(
+                isExperience: item.isExperience,
+                name: item.name,
+                summary: item.summary,
+                category: item.category,
+                address: item.address,
+                openingHours: item.openingHours,
+                eventDate: item.eventDate
+            )
+        }
     }
 
     /// The 1280 px JPEG the pipeline already made. The framework scales it for the model.

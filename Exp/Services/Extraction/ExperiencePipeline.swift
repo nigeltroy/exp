@@ -4,7 +4,7 @@ import MapKit
 import SwiftData
 import UIKit
 
-/// Turns one picture or shared item into a saved `Experience`:
+/// Turns one picture or shared item into saved `Experience`s:
 /// Vision pre-pass, then the chosen extractor, then a MapKit lookup for the location.
 @MainActor
 final class ExperiencePipeline {
@@ -26,17 +26,28 @@ final class ExperiencePipeline {
         }
     }
 
+    /// What one input came to: each experience in it, new or already saved.
     struct Outcome {
-        var experience: Experience?
-        /// True when the find was already saved (see `DuplicateFinder`): `experience` is the saved one, with
-        /// anything it was missing filled in from this find.
-        var isDuplicate = false
-        /// A new experience was saved. False when the photo was skipped by the pre-filter, the model said it
-        /// isn't an experience, or it was one already saved.
-        var found: Bool { experience != nil && !isDuplicate }
+        struct Find {
+            var experience: Experience
+            /// Already saved (see `DuplicateFinder`): `experience` is the saved one, with `filled` added to it.
+            var isDuplicate = false
+            var filled: [MergedField] = []
+        }
+
+        var finds: [Find] = []
+
+        /// New experiences saved from this input.
+        var newExperiences: [Experience] { finds.filter { !$0.isDuplicate }.map(\.experience) }
+        /// At least one new experience was saved. False when the photo was skipped by the pre-filter, the model
+        /// found nothing, or everything in it was already saved.
+        var found: Bool { !newExperiences.isEmpty }
+        /// The first find that was already saved, when nothing new was: for the "Already on your map" card.
+        var onlyMerge: Find? { found ? nil : finds.first(where: \.isDuplicate) }
     }
 
-    /// Reads one image. `assetLocation` (from the photo's metadata) narrows the place search.
+    /// Reads one image. `assetLocation` (from the photo's metadata) narrows the place search. Every experience
+    /// the image shows (up to `ExtractedExperience.maxPerPhoto`) is saved on its own, all with the same source photo.
     func process(
         image: UIImage,
         source: ExperienceSource,
@@ -63,71 +74,80 @@ final class ExperiencePipeline {
             url: url,
             capturedAt: capturedAt
         )
-        guard let extracted = try await extract(input), extracted.isUsable else { return Outcome() }
+        let extracted = try await extract(input)
+        guard !extracted.isEmpty else { return Outcome() }
 
         let thumbnail = await Self.encode(image, maxDimension: 360)
         let featurePrint = await ImageFingerprint.make(cgImage)
-        let place = await PlaceResolver.resolve(extracted, near: assetLocation ?? nearby, home: home)
-        let experience = Experience(
-            name: extracted.name,
-            summary: extracted.summary.isEmpty ? extracted.resolvedCategory.rawValue.capitalized : extracted.summary,
-            category: extracted.resolvedCategory,
-            address: place?.address ?? extracted.address.nilIfEmpty,
-            coordinate: place?.coordinate,
-            openingHours: extracted.openingHours.nilIfEmpty,
-            eventDate: extracted.parsedEventDate,
-            source: source,
-            sourceAssetID: assetID,
-            sourceURL: url,
-            thumbnail: thumbnail
-        )
-        experience.placeID = place?.identifier
-        experience.featurePrint = featurePrint
-        return try save(experience, into: context)
+        var outcome = Outcome()
+        for item in extracted {
+            let place = await PlaceResolver.resolve(item, near: assetLocation ?? nearby, home: home)
+            let experience = Experience(
+                name: item.name,
+                summary: item.summary.isEmpty ? item.resolvedCategory.rawValue.capitalized : item.summary,
+                category: item.resolvedCategory,
+                address: place?.address ?? item.address.nilIfEmpty,
+                coordinate: place?.coordinate,
+                openingHours: item.openingHours.nilIfEmpty,
+                eventDate: item.parsedEventDate,
+                source: source,
+                sourceAssetID: assetID,
+                sourceURL: url,
+                thumbnail: thumbnail
+            )
+            experience.placeID = place?.identifier
+            experience.featurePrint = featurePrint
+            outcome.finds.append(try save(experience, into: context))
+        }
+        return outcome
     }
 
     /// Text-only input (a shared link or caption with no image).
     func process(sharedText: String?, url: URL?, nearby: CLLocation?, into context: ModelContext) async throws -> Outcome {
         let input = ExtractionInput(sharedText: sharedText, url: url)
-        guard let extracted = try await extract(input), extracted.isUsable else { return Outcome() }
-        let place = await PlaceResolver.resolve(extracted, near: nearby)
-        let experience = Experience(
-            name: extracted.name,
-            summary: extracted.summary,
-            category: extracted.resolvedCategory,
-            address: place?.address ?? extracted.address.nilIfEmpty,
-            coordinate: place?.coordinate,
-            openingHours: extracted.openingHours.nilIfEmpty,
-            eventDate: extracted.parsedEventDate,
-            source: .shared,
-            sourceURL: url
-        )
-        experience.placeID = place?.identifier
-        return try save(experience, into: context)
+        var outcome = Outcome()
+        for item in try await extract(input) {
+            let place = await PlaceResolver.resolve(item, near: nearby)
+            let experience = Experience(
+                name: item.name,
+                summary: item.summary,
+                category: item.resolvedCategory,
+                address: place?.address ?? item.address.nilIfEmpty,
+                coordinate: place?.coordinate,
+                openingHours: item.openingHours.nilIfEmpty,
+                eventDate: item.parsedEventDate,
+                source: .shared,
+                sourceURL: url
+            )
+            experience.placeID = place?.identifier
+            outcome.finds.append(try save(experience, into: context))
+        }
+        return outcome
     }
 
-    /// Saves a new find, or, if it's one already saved, fills in what the saved one was missing instead.
-    private func save(_ experience: Experience, into context: ModelContext) throws -> Outcome {
+    /// Saves a new find, or, if it's one already saved, adds what the saved one was missing (and this photo)
+    /// instead.
+    private func save(_ experience: Experience, into context: ModelContext) throws -> Outcome.Find {
         let key = DuplicateKey(name: experience.name, category: experience.category, coordinate: experience.coordinate,
                                placeID: experience.placeID, eventDate: experience.eventDate)
         if let existing = DuplicateFinder.existing(matching: key, featurePrint: experience.featurePrint, in: context) {
-            DuplicateFinder.merge(experience, into: existing)
+            let filled = DuplicateFinder.merge(experience, into: existing)
             try context.save()
-            return Outcome(experience: existing, isDuplicate: true)
+            return Outcome.Find(experience: existing, isDuplicate: true, filled: filled)
         }
         context.insert(experience)
         try context.save()
-        return Outcome(experience: experience)
+        return Outcome.Find(experience: experience)
     }
 
-    private func extract(_ input: ExtractionInput) async throws -> ExtractedExperience? {
+    private func extract(_ input: ExtractionInput) async throws -> [ExtractedExperience] {
         let extractor = activeExtractor
         do {
-            return try await extractor.extract(from: input)
+            return ExtractedExperience.usable(try await extractor.extract(from: input))
         } catch {
             // A provider failed (network, quota, bad key): fall back to reading on device.
             if !(extractor is AppleExtractor), AppleExtractor.isAvailable {
-                return try await AppleExtractor().extract(from: input)
+                return ExtractedExperience.usable(try await AppleExtractor().extract(from: input))
             }
             throw error
         }

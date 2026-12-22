@@ -48,6 +48,10 @@ struct MapTab: View {
         .sheet(item: $selected) { experience in
             NavigationStack {
                 ExperienceDetailView(experience: experience)
+                    // "Also in this photo" rows open the other experience in the same sheet.
+                    .navigationDestination(for: Experience.self) { other in
+                        ExperienceDetailView(experience: other)
+                    }
             }
             .presentationDetents([.medium, .large])
         }
@@ -120,10 +124,11 @@ struct MapTab: View {
     // MARK: Status card
 
     private enum CardState: Equatable {
-        case scanning, importing, empty, modelUnavailable, hidden
+        case merged, scanning, importing, empty, modelUnavailable, hidden
     }
 
     private var cardState: CardState {
+        if model.mergeNotice != nil { return .merged }
         if model.importingCount > 0 { return .importing }
         if scanner.isScanning && experiences.isEmpty { return .scanning }
         if scanner.phase == .modelUnavailable && experiences.isEmpty { return .modelUnavailable }
@@ -146,6 +151,32 @@ struct MapTab: View {
                 }
                 ProgressBar(value: scanner.progress, height: 6)
                     .padding(.top, 14)
+            }
+        case .merged:
+            if let notice = model.mergeNotice {
+                MapStatusCard {
+                    HStack(spacing: 12) {
+                        IconTile(systemImage: "checkmark", background: .tintStrong, foreground: .cobalt, glyphSize: 20)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Already on your map").font(.rowTitle)
+                            Text(notice.sentence).font(.caption).foregroundStyle(Color.slate)
+                        }
+                        Spacer(minLength: 8)
+                        Button {
+                            selected = notice.experience
+                            model.mergeNotice = nil
+                        } label: {
+                            Text("View")
+                                .font(.body(15, weight: .semibold, relativeTo: .subheadline))
+                                .foregroundStyle(Color.cobalt)
+                                .padding(.horizontal, 14)
+                                .frame(height: 34)
+                                .background(Color.tint, in: .capsule)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("map.merged.view")
+                    }
+                }
             }
         case .importing:
             MapStatusCard {

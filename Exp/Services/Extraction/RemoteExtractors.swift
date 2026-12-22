@@ -34,8 +34,8 @@ nonisolated enum ProviderHTTP {
         return object
     }
 
-    static func decode(_ text: String) throws -> ExtractedExperience {
-        try JSONDecoder().decode(ExtractedExperience.self, from: Data(text.utf8))
+    static func decode(_ text: String) throws -> [ExtractedExperience] {
+        try JSONDecoder().decode(ExtractedExperienceList.self, from: Data(text.utf8)).experiences
     }
 }
 
@@ -44,7 +44,7 @@ nonisolated enum ProviderHTTP {
 nonisolated struct ClaudeExtractor: ExperienceExtractor {
     let apiKey: String
 
-    func extract(from input: ExtractionInput) async throws -> ExtractedExperience? {
+    func extract(from input: ExtractionInput) async throws -> [ExtractedExperience] {
         var content: [[String: Any]] = []
         if let jpeg = input.imageJPEG {
             content.append([
@@ -75,7 +75,7 @@ nonisolated struct ClaudeExtractor: ExperienceExtractor {
             ],
             body: body
         )
-        if response["stop_reason"] as? String == "refusal" { return nil }
+        if response["stop_reason"] as? String == "refusal" { return [] }
         let blocks = response["content"] as? [[String: Any]] ?? []
         guard let text = blocks.first(where: { $0["type"] as? String == "text" })?["text"] as? String else {
             throw ExtractionError.badResponse("No text block")
@@ -89,7 +89,7 @@ nonisolated struct ClaudeExtractor: ExperienceExtractor {
 nonisolated struct GeminiExtractor: ExperienceExtractor {
     let apiKey: String
 
-    func extract(from input: ExtractionInput) async throws -> ExtractedExperience? {
+    func extract(from input: ExtractionInput) async throws -> [ExtractedExperience] {
         var parts: [[String: Any]] = []
         if let jpeg = input.imageJPEG {
             parts.append(["inline_data": ["mime_type": "image/jpeg", "data": jpeg.base64EncodedString()]])
@@ -109,7 +109,7 @@ nonisolated struct GeminiExtractor: ExperienceExtractor {
         let candidates = response["candidates"] as? [[String: Any]] ?? []
         let partsOut = (candidates.first?["content"] as? [String: Any])?["parts"] as? [[String: Any]] ?? []
         guard let text = partsOut.compactMap({ $0["text"] as? String }).first else {
-            return nil // Blocked or empty candidate.
+            return [] // Blocked or empty candidate.
         }
         return try ProviderHTTP.decode(text)
     }
@@ -120,7 +120,7 @@ nonisolated struct GeminiExtractor: ExperienceExtractor {
 nonisolated struct OpenAIExtractor: ExperienceExtractor {
     let apiKey: String
 
-    func extract(from input: ExtractionInput) async throws -> ExtractedExperience? {
+    func extract(from input: ExtractionInput) async throws -> [ExtractedExperience] {
         var content: [[String: Any]] = [["type": "input_text", "text": ExtractionPrompt.userPrompt(for: input)]]
         if let jpeg = input.imageJPEG {
             content.append(["type": "input_image", "image_url": "data:image/jpeg;base64,\(jpeg.base64EncodedString())"])
@@ -132,7 +132,7 @@ nonisolated struct OpenAIExtractor: ExperienceExtractor {
             "text": [
                 "format": [
                     "type": "json_schema",
-                    "name": "experience",
+                    "name": "experiences",
                     "schema": ExtractionPrompt.jsonSchema,
                     "strict": true
                 ]
@@ -148,7 +148,7 @@ nonisolated struct OpenAIExtractor: ExperienceExtractor {
             .filter { $0["type"] as? String == "message" }
             .flatMap { $0["content"] as? [[String: Any]] ?? [] }
             .first { $0["type"] as? String == "output_text" }?["text"] as? String
-        guard let text else { return nil } // Refusal or empty output.
+        guard let text else { return [] } // Refusal or empty output.
         return try ProviderHTTP.decode(text)
     }
 }

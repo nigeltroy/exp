@@ -6,14 +6,32 @@ import Foundation
 struct ExtractionParsingTests {
     @Test func decodesProviderJSON() throws {
         let json = """
-        {"isExperience": true, "name": "Hay", "summary": "Furniture store", "category": "furniture",
-         "address": "", "openingHours": "Mon-Sat 10 AM-6 PM", "eventDate": ""}
+        {"experiences": [
+          {"isExperience": true, "name": "Hay", "summary": "Furniture store", "category": "furniture",
+           "address": "", "openingHours": "Mon-Sat 10 AM-6 PM", "eventDate": ""},
+          {"isExperience": true, "name": "Corduroy Lounge", "summary": "Dessert bar", "category": "restaurant",
+           "address": "1012 Queen St E", "openingHours": "", "eventDate": ""}
+        ]}
         """
-        let result = try ProviderHTTP.decode(json)
-        #expect(result.isUsable)
-        #expect(result.resolvedCategory == .furniture)
-        #expect(result.parsedEventDate == nil)
-        #expect(result.address.nilIfEmpty == nil)
+        let results = try ProviderHTTP.decode(json)
+        #expect(results.count == 2)
+        #expect(results.allSatisfy(\.isUsable))
+        #expect(results[0].name == "Hay")
+    }
+
+    @Test func decodesAnEmptyList() throws {
+        #expect(try ProviderHTTP.decode(#"{"experiences": []}"#).isEmpty)
+    }
+
+    @Test func keepsFiveUsableFindsEachOnce() {
+        func item(_ name: String, _ isExperience: Bool = true) -> ExtractedExperience {
+            ExtractedExperience(isExperience: isExperience, name: name, summary: "", category: "restaurant",
+                                address: "", openingHours: "", eventDate: "")
+        }
+        let list = [item("Dog", false), item("A Bakery One"), item("Two"), item("TWO"), item(""), item("Three"),
+                    item("Four"), item("Five"), item("Six"), item("Seven")]
+        let kept = ExtractedExperience.usable(list).map(\.name)
+        #expect(kept == ["A Bakery One", "Two", "Three", "Four", "Five"])
     }
 
     @Test func rejectsNonExperiences() {

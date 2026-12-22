@@ -20,8 +20,10 @@ final class Experience {
     /// For dated things (events, markets, pop-ups).
     var eventDate: Date?
     var sourceRaw: String
-    /// PHAsset.localIdentifier when the experience came from the photo library.
+    /// PHAsset.localIdentifier when the experience came from the photo library: the photo it was first found in.
     var sourceAssetID: String?
+    /// Other photos the same experience was found in later (merged duplicates), oldest first.
+    var moreSourceAssetIDs: [String] = []
     /// Link shared into exp. (Instagram post, web page).
     var sourceURL: URL?
     @Attribute(.externalStorage) var thumbnail: Data?
@@ -71,6 +73,17 @@ final class Experience {
 
     var source: ExperienceSource {
         ExperienceSource(rawValue: sourceRaw) ?? .shared
+    }
+
+    /// Every photo it was found in: the first, then the merged ones.
+    var sourceAssetIDs: [String] {
+        (sourceAssetID.map { [$0] } ?? []) + moreSourceAssetIDs.filter { $0 != sourceAssetID }
+    }
+
+    /// Keeps another photo it was found in, once.
+    func addSourcePhoto(_ assetID: String) {
+        guard assetID != sourceAssetID, !moreSourceAssetIDs.contains(assetID) else { return }
+        if sourceAssetID == nil { sourceAssetID = assetID } else { moreSourceAssetIDs.append(assetID) }
     }
 
     var coordinate: CLLocationCoordinate2D? {
