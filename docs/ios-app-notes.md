@@ -1,6 +1,6 @@
 # exp. for iOS
 
-Native SwiftUI app built from the `exp-design` package (onboarding, tabs, Settings, FAQ) and its implementation spec. iPhone only, iOS 26 minimum, no account, no backend.
+Native SwiftUI app built from the `exp-design` package (onboarding, tabs, Settings, FAQ) and its implementation spec. iPhone only, iOS 27 minimum, no account, no backend.
 
 ## Open and run
 
@@ -36,7 +36,7 @@ The project uses Xcode's folder-synchronised groups, so new files dropped into `
 - **Calendar**: EventKit full access, asked when the Calendar card or toggle is turned on. Used for "You're free after 5" in the morning digest.
 - **Notifications**: the morning digest (7 to 10 AM) and weekly digest (Fri, Sat, Sun or Mon, at the morning time) are planned as dated notifications for the week ahead, so each one can name what's on. They're re-planned when experiences or settings change and by a daily refresh task. A day with nothing on gets no morning digest.
 - **Nearby nudges**: When In Use on step 5. `CLMonitor` watches 150 m circles around the 20 closest open experiences. The first time a nudge is due with only When In Use, exp. asks for Always.
-- **Tabs**: native `TabView` with the iOS 26 Liquid Glass bar. Search uses the search tab role, so it sits as the round button on the right with the field at the bottom. The Map uses glass for the wordmark pill and locate button.
+- **Tabs**: native `TabView` with the iOS 27 Liquid Glass bar. Search uses the search tab role, so it sits as the round button on the right with the field at the bottom. The Map uses glass for the wordmark pill and locate button.
 - **Settings**: every permission from onboarding, digest time and day pickers (tap the row title), provider and keys, Privacy and FAQ, version footer.
 
 ## Decisions and open items
@@ -91,3 +91,8 @@ Patterned on Nike's and Pillow's onboarding flows on Mobbin, where the chrome st
 - The old step fades out in place in 0.12 s. The new title, then the sheet content, slide 36 pt in from the direction of travel (`.onboardingEntrance`). With Reduce Motion on, they only fade.
 - The steps have explicit zIndex values. Without them, SwiftUI drew the leaving step behind the background, so it vanished instead of fading.
 - Fix (Dec 20): the shared sheet now moves with `.offset`, not `.padding`. Padding it off screen on Welcome and "You're set" made the stack taller than the screen and pushed the bottom button under the home indicator on steps 1 and 6. `OnboardingLayoutUITests` checks that the button ends above the home indicator. Debug builds accept `-uitest.onboardingStep N` to open onboarding at a given step.
+
+### iOS 27 minimum and on-device image reading (Dec 22)
+- The deployment target is iOS 27.0 (app and share extension), so the `#available(iOS 27, *)` branch for the search tab role is gone.
+- `AppleExtractor` now passes the photo to Apple's on-device model as an `Attachment` (Foundation Models multimodal prompting), alongside the Vision text and labels, with greedy sampling. Errors use the iOS 27 types (`AppleFailure`): context too long, guardrail, refusal, unsupported language, capability or content retry once on the text alone, then skip the photo. Rate limits and timeouts are rethrown so the scan counts a failed try. `SystemLanguageModel.Error.assetsUnavailable` becomes `ExtractionError.modelUnavailable`, which pauses the scan and keeps shared items queued.
+- The shared extraction instructions ask every model to look at the photo itself (storefronts, signs, logos, menus, posters), not only the text read from it.
