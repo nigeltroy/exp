@@ -31,6 +31,10 @@ jobs:
         id: select
         run: |
           python3 -m unittest discover -s scripts/ci -p "test_*.py"
+          # TEMPORARY: try the selection on a one-page change.
+          sed -i '' 's/struct SearchTab: View {/struct SearchTab: View { let ciTrial = 1/' Exp/Features/Search/SearchTab.swift
+          echo "// trial" >> ExpTests/PhotoLocationTests.swift
+          git -c user.name=ci -c user.email=ci@example.com commit -qam trial
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             python3 scripts/ci/select_tests.py select --base HEAD^1 --args-file "$RUNNER_TEMP/only-testing.txt"
           else
