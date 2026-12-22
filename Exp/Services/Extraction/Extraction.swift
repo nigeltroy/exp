@@ -67,10 +67,40 @@ nonisolated struct ExtractedExperience: Codable, Sendable, Equatable {
     }
 
     static let categories = ExperienceCategory.allCases.map(\.rawValue)
+
+    /// Most experiences kept from one photo (a "10 best bakeries" screenshot gives the first five).
+    static let maxPerPhoto = 5
+
+    /// The usable finds, at most `maxPerPhoto`. A find is dropped only when an earlier one has the same name, date
+    /// and address: "Jazz Night" on two dates is two experiences.
+    static func usable(_ list: [ExtractedExperience]) -> [ExtractedExperience] {
+        var kept: [ExtractedExperience] = []
+        for item in list where item.isUsable {
+            guard !kept.contains(where: { $0.isRepeat(of: item) }) else { continue }
+            kept.append(item)
+            if kept.count == maxPerPhoto { break }
+        }
+        return kept
+    }
+
+    /// The same find listed twice: same name, same date and same address (blank counts as the same only as blank).
+    func isRepeat(of other: ExtractedExperience) -> Bool {
+        func clean(_ text: String?) -> String { NameMatch.normalized(text ?? "") }
+        return NameMatch.isSameName(name, other.name)
+            && clean(eventDate) == clean(other.eventDate)
+            && clean(address) == clean(other.address)
+    }
+}
+
+/// What every provider returns: the experiences in one input, possibly none.
+nonisolated struct ExtractedExperienceList: Codable, Sendable, Equatable {
+    var experiences: [ExtractedExperience]
 }
 
 nonisolated protocol ExperienceExtractor: Sendable {
-    func extract(from input: ExtractionInput) async throws -> ExtractedExperience?
+    /// Every experience the input shows, up to `ExtractedExperience.maxPerPhoto`. Empty when there's none, or
+    /// when the input couldn't be read (a refusal, a guardrail).
+    func extract(from input: ExtractionInput) async throws -> [ExtractedExperience]
 }
 
 nonisolated enum ExtractionError: Error {
@@ -86,10 +116,13 @@ nonisolated enum ExtractionPrompt {
     static let instructions = """
     You read photos, screenshots and shared posts for exp., an app that collects things a person meant to try: \
     shops, brands, restaurants, cafés, markets, exhibitions, events and other places to visit.
-    Decide whether the input shows one specific experience like that. Ordinary photos of people, pets, \
-    documents, receipts or scenery without a named place are not experiences.
-    If it is one, give its proper name, a 2 to 4 word summary of what it is or sells (for example \
-    "Furniture store" or "T-shirt brand"), a category, and any address, opening hours or event date that is visible.
+    List each specific experience the input shows, up to \(ExtractedExperience.maxPerPhoto), most prominent first. \
+    A storefront is usually one; a screenshot of a list ("10 best bakeries") or a poster for several events can show \
+    more. Ordinary photos of people, pets, documents, receipts or scenery without a named place are not experiences: \
+    return an empty list for those.
+    For each, give its proper name, a 2 to 4 word summary of what it is or sells (for example \
+    "Furniture store" or "T-shirt brand"), a category, and any address, opening hours or event date that is visible \
+    for that one.
     Look at the photo itself as well as any text read from it: a storefront, sign, logo, menu or poster can name \
     the place even when little text was read.
     Use an empty string for anything you can't see. Never invent details.
@@ -102,14 +135,16 @@ nonisolated enum ExtractionPrompt {
     static func userPrompt(for input: ExtractionInput) -> String {
         let context = input.textualDescription
         return context.isEmpty
-            ? "Is this an experience worth saving? Extract it."
-            : "Is this an experience worth saving? Extract it.\n\n\(context)"
+            ? "Which experiences worth saving does this show? List them."
+            : "Which experiences worth saving does this show? List them.\n\n\(context)"
     }
 
-    /// JSON Schema shared by Claude, Gemini and OpenAI structured outputs.
+    /// JSON Schema shared by Claude, Gemini and OpenAI structured outputs: `{"experiences": [...]}`. The limit of
+    /// five is in the instructions and applied in code (`ExtractedExperience.usable`), because not every
+    /// provider's structured output accepts `maxItems`.
     static var jsonSchema: [String: Any] {
         let string: [String: Any] = ["type": "string"]
-        return [
+        let item: [String: Any] = [
             "type": "object",
             "properties": [
                 "isExperience": ["type": "boolean"],
@@ -121,6 +156,12 @@ nonisolated enum ExtractionPrompt {
                 "eventDate": string
             ],
             "required": ["isExperience", "name", "summary", "category", "address", "openingHours", "eventDate"],
+            "additionalProperties": false
+        ]
+        return [
+            "type": "object",
+            "properties": ["experiences": ["type": "array", "items": item]],
+            "required": ["experiences"],
             "additionalProperties": false
         ]
     }

@@ -41,12 +41,27 @@ struct ExperienceRow: View {
                         .offset(x: 4, y: 4)
                 }
                 .accessibilityHidden(true)
+        } else if let assetID = experience.sourceAssetID, PhotoLibraryImages.isGone(assetID) {
+            // Found in a photo that's since gone from the library.
+            MissingPhotoPlaceholder(style: .small, cornerRadius: Radius.iconTile)
+                .frame(width: 48, height: 48)
+                .overlay(alignment: .bottomTrailing) {
+                    CategoryDot(category: experience.category, size: 20)
+                        .overlay(Circle().stroke(.white, lineWidth: 2))
+                        .offset(x: 4, y: 4)
+                }
         } else {
             CategoryDot(category: experience.category, size: 48)
         }
     }
 
-    private var detail: String {
+    private var detail: String { experience.rowDetail(here: here) }
+}
+
+extension Experience {
+    /// "Restaurant · Sat 20 Dec · 1.2 km": the To-do row's second line, also used in "Also in this photo".
+    func rowDetail(here: CLLocation?) -> String {
+        let experience = self
         var parts = [experience.category.label]
         if let date = experience.datedEvent {
             parts.append(date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)))
@@ -66,37 +81,147 @@ struct ExperienceDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(AppModel.self) private var model
     @State private var showPhoto = false
+    @State private var photoPage = 0
+    /// Another experience picked in the photo viewer's panel.
+    @State private var openFromViewer: Experience?
+    /// Picked in the viewer's panel; opened once the viewer has closed.
+    @State private var pendingOpen: Experience?
+
+    private var photos: [SourcePhoto] { SourcePhoto.all(for: experience) }
+
+    /// The other experiences found in the same picture as this one (its first picture, from the library or shared).
+    private var companions: [Experience] {
+        guard let pictureID = experience.firstPictureID else { return [] }
+        return firstFoundIn(pictureID).filter { $0.id != experience.id }
+    }
+
+    /// Experiences first found in a picture, in the order they were saved.
+    private func firstFoundIn(_ pictureID: String) -> [Experience] {
+        let key: String? = pictureID
+        let descriptor = FetchDescriptor<Experience>(
+            predicate: #Predicate { $0.sourceAssetID == key || $0.sharedImageID == key },
+            sortBy: [SortDescriptor(\.createdAt)]
+        )
+        return (try? context.fetch(descriptor)) ?? []
+    }
+
+    /// Every experience found in a photo, including ones merged in later: for the photo viewer's panel.
+    private func experiencesInPhoto(_ assetID: String) -> [Experience] {
+        let first = firstFoundIn(assetID)
+        // `moreSourceAssetIDs` is a stored array, which a fetch predicate can't look inside.
+        let merged = ((try? context.fetch(FetchDescriptor<Experience>())) ?? [])
+            .filter { $0.moreSourceAssetIDs.contains(assetID) && !first.contains($0) }
+        return first + merged
+    }
+
+    @ViewBuilder
+    private var photoArea: some View {
+        if photos.count == 1, let data = photos[0].thumbnail, let image = UIImage(data: data) {
+            // One photo, as before.
+            Button { showPhoto = true } label: {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxWidth: .infinity, maxHeight: 260)
+                    .clipShape(.rect(cornerRadius: Radius.tile, style: .continuous))
+                    .overlay(alignment: .bottomTrailing) { expandBadge }
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Source photo")
+            .accessibilityHint("Opens it full screen")
+            .accessibilityIdentifier("detail.photo")
+        } else if photos.count == 1 {
+            photoPageView(photos[0], index: 0)
+                .frame(height: 240)
+        } else {
+            TabView(selection: $photoPage) {
+                ForEach(Array(photos.enumerated()), id: \.offset) { index, photo in
+                    photoPageView(photo, index: index).tag(index)
+                }
+            }
+            .tabViewStyle(.page(indexDisplayMode: .never))
+            .frame(height: 240)
+            .overlay(alignment: .bottom) {
+                PhotoPageDots(count: photos.count, current: photoPage)
+                    .padding(.bottom, 16)
+            }
+        }
+    }
+
+    /// One page of the detail photo: tappable to open full screen, unless the photo is gone.
+    @ViewBuilder
+    private func photoPageView(_ photo: SourcePhoto, index: Int) -> some View {
+        if photo.isMissing {
+            MissingPhotoPlaceholder(style: .large)
+                .accessibilityIdentifier("detail.photo.missing")
+        } else {
+            Button {
+                photoPage = index
+                showPhoto = true
+            } label: {
+                SourcePhotoImage(photo: photo)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .clipShape(.rect(cornerRadius: Radius.tile, style: .continuous))
+                    .overlay(alignment: .bottomTrailing) { expandBadge }
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(photos.count > 1 ? "Photo \(index + 1) of \(photos.count), opens full screen" : "Source photo")
+            .accessibilityHint(photos.count > 1 ? "" : "Opens it full screen")
+            .accessibilityIdentifier("detail.photo")
+        }
+    }
+
+    private var expandBadge: some View {
+        Image(systemName: "arrow.up.left.and.arrow.down.right")
+            .font(.system(size: 11, weight: .bold))
+            .foregroundStyle(.white)
+            .padding(7)
+            .background(.black.opacity(0.45), in: .circle)
+            .padding(8)
+    }
 
     var body: some View {
         List {
-            if let data = experience.thumbnail, let image = UIImage(data: data) {
+            if !photos.isEmpty {
                 Section {
-                    Button { showPhoto = true } label: {
-                        Image(uiImage: image)
-                            .resizable()
-                            .scaledToFit()
-                            .frame(maxWidth: .infinity, maxHeight: 260)
-                            .clipShape(.rect(cornerRadius: Radius.tile, style: .continuous))
-                            .overlay(alignment: .bottomTrailing) {
-                                Image(systemName: "arrow.up.left.and.arrow.down.right")
-                                    .font(.system(size: 11, weight: .bold))
-                                    .foregroundStyle(.white)
-                                    .padding(7)
-                                    .background(.black.opacity(0.45), in: .circle)
-                                    .padding(8)
+                    photoArea
+                        .frame(maxWidth: .infinity)
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
+                        .fullScreenCover(isPresented: $showPhoto, onDismiss: {
+                            // Push only after the viewer is gone, or the push can be dropped.
+                            if let other = pendingOpen {
+                                pendingOpen = nil
+                                openFromViewer = other
                             }
-                    }
-                    .buttonStyle(.plain)
-                    .frame(maxWidth: .infinity)
-                    .listRowInsets(EdgeInsets())
-                    .listRowBackground(Color.clear)
-                    .accessibilityLabel("Source photo")
-                    .accessibilityHint("Opens it full screen")
-                    .accessibilityIdentifier("detail.photo")
-                    .fullScreenCover(isPresented: $showPhoto) {
-                        PhotoViewer(assetID: experience.sourceAssetID, thumbnail: image)
-                    }
+                        }) {
+                            PhotoViewer(
+                                photos: photos,
+                                startIndex: photoPage,
+                                current: experience,
+                                experiencesInPhoto: experiencesInPhoto(_:),
+                                onOpen: { other in pendingOpen = other }
+                            )
+                        }
                 }
+            }
+            if companions.count > 0 {
+                Section {
+                    ForEach(companions) { other in
+                        NavigationLink(value: other) {
+                            CompanionRow(experience: other, here: model.location.lastLocation)
+                        }
+                        .accessibilityIdentifier("detail.alsoInPhoto.row")
+                    }
+                } header: {
+                    Text("Also in this photo")
+                        .font(.body(13, weight: .semibold, relativeTo: .footnote))
+                        .tracking(0.52)
+                        .textCase(.uppercase)
+                        .foregroundStyle(Color.muted)
+                        .padding(.top, 22 - 8)
+                }
+                .listSectionSeparatorTint(Color.separatorLine)
             }
             Section {
                 LabeledContent("What it is", value: experience.category.label)
@@ -111,7 +236,9 @@ struct ExperienceDetailView: View {
                         Text(date.experienceDateLabel)
                     }
                 }
-                LabeledContent("Found", value: experience.source.fromLabel.capitalizedFirst)
+                LabeledContent("Found", value: Experience.foundLabel(source: experience.source,
+                                                                    photoCount: max(photos.count, 1),
+                                                                    foundInPhoto: companions.count + 1))
             }
             Section {
                 // With a place: "I've been here". Without one (a brand, an online shop): "I've explored this".
@@ -145,8 +272,35 @@ struct ExperienceDetailView: View {
         .scrollContentBackground(.hidden)
         .background(Color.groupedBackground)
         .tint(.cobalt)
+        .navigationDestination(item: $openFromViewer) { other in
+            ExperienceDetailView(experience: other)
+        }
         .navigationTitle(experience.name)
         .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// A row in "Also in this photo": category dot, name, the To-do detail line, and a chevron.
+struct CompanionRow: View {
+    let experience: Experience
+    var here: CLLocation?
+
+    var body: some View {
+        HStack(spacing: 12) {
+            CategoryDot(category: experience.category, size: 32)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(experience.name)
+                    .font(.rowTitle)
+                    .foregroundStyle(Color.ink)
+                Text(experience.rowDetail(here: here))
+                    .font(.caption)
+                    .foregroundStyle(Color.slate)
+            }
+            Spacer(minLength: 0)
+        }
+        .frame(minHeight: 60 - 16)
+        .padding(.vertical, 8)
+        .accessibilityElement(children: .combine)
     }
 }
 

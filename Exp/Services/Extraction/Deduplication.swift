@@ -217,18 +217,65 @@ enum DuplicateFinder {
         }
     }
 
-    /// Fills in what the saved one is missing from the new find; never overwrites what's there.
-    static func merge(_ new: Experience, into existing: Experience) {
-        if existing.address == nil { existing.address = new.address }
+    /// Fills in what the saved one is missing from the new find, and keeps the new find's photo as another
+    /// source; never overwrites what's there. Returns what was added that a person would notice.
+    @discardableResult
+    static func merge(_ new: Experience, into existing: Experience) -> [MergedField] {
+        var filled: [MergedField] = []
+        if existing.address == nil, let address = new.address {
+            existing.address = address
+            filled.append(.address)
+        }
         if existing.latitude == nil, let coordinate = new.coordinate {
             existing.latitude = coordinate.latitude
             existing.longitude = coordinate.longitude
         }
         if existing.placeID == nil { existing.placeID = new.placeID }
-        if existing.openingHours == nil { existing.openingHours = new.openingHours }
-        if existing.eventDate == nil, existing.category.isDated { existing.eventDate = new.eventDate }
-        if existing.thumbnail == nil { existing.thumbnail = new.thumbnail }
+        if existing.openingHours == nil, let hours = new.openingHours {
+            existing.openingHours = hours
+            filled.append(.openingHours)
+        }
+        if existing.eventDate == nil, existing.category.isDated, let date = new.eventDate {
+            existing.eventDate = date
+            filled.append(.date)
+        }
+        // Before the thumbnail is filled in: whether the existing one's first picture was shared decides where the
+        // new library photo goes.
+        if let photo = new.sourceAssetID {
+            existing.addSourcePhoto(photo)
+        }
+        if existing.thumbnail == nil, let thumbnail = new.thumbnail {
+            existing.thumbnail = thumbnail
+            if existing.sharedImageID == nil, existing.sourceAssetID == nil { existing.sharedImageID = new.sharedImageID }
+            filled.append(.photo)
+        }
         if existing.featurePrint == nil { existing.featurePrint = new.featurePrint }
         if existing.sourceURL == nil { existing.sourceURL = new.sourceURL }
+        return filled
     }
 }
+
+/// What a merge added to a saved experience, for "Added its opening hours to Hollow Oak Furniture."
+nonisolated enum MergedField: String, Sendable, CaseIterable {
+    case address, openingHours, date, photo
+
+    var phrase: String {
+        switch self {
+        case .address: "address"
+        case .openingHours: "opening hours"
+        case .date: "date"
+        case .photo: "photo"
+        }
+    }
+
+    /// "Added its opening hours to Hollow Oak Furniture." or "It was already on your map."
+    static func sentence(_ fields: [MergedField], name: String) -> String {
+        let phrases = fields.map(\.phrase)
+        guard !phrases.isEmpty else { return "It was already on your map." }
+        let list = phrases.count == 1
+            ? phrases[0]
+            : phrases.dropLast().joined(separator: ", ") + " and " + phrases[phrases.count - 1]
+        return "Added its \(list) to \(name)."
+    }
+}
+

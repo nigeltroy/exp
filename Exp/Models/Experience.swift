@@ -20,8 +20,13 @@ final class Experience {
     /// For dated things (events, markets, pop-ups).
     var eventDate: Date?
     var sourceRaw: String
-    /// PHAsset.localIdentifier when the experience came from the photo library.
+    /// PHAsset.localIdentifier when the experience came from the photo library: the photo it was first found in.
     var sourceAssetID: String?
+    /// Other photos the same experience was found in later (merged duplicates), oldest first.
+    var moreSourceAssetIDs: [String] = []
+    /// Finds from one picture shared to exp. share this ID ("share-<inbox item id>"), so a shared "10 best" screenshot
+    /// groups its experiences like a library photo does. The picture itself is `thumbnail`.
+    var sharedImageID: String?
     /// Link shared into exp. (Instagram post, web page).
     var sourceURL: URL?
     @Attribute(.externalStorage) var thumbnail: Data?
@@ -71,6 +76,26 @@ final class Experience {
 
     var source: ExperienceSource {
         ExperienceSource(rawValue: sourceRaw) ?? .shared
+    }
+
+    /// Every photo it was found in: the first, then the merged ones.
+    var sourceAssetIDs: [String] {
+        (sourceAssetID.map { [$0] } ?? []) + moreSourceAssetIDs.filter { $0 != sourceAssetID }
+    }
+
+    /// Its first picture was shared to exp., not found in the library: `thumbnail` is that picture. (Shares saved
+    /// before `sharedImageID` existed have a thumbnail and no library photo.)
+    var hasSharedPicture: Bool {
+        sharedImageID != nil || (source == .shared && sourceAssetID == nil && thumbnail != nil)
+    }
+
+    /// The picture it was first found in, to group the experiences found together: a library photo or a shared one.
+    var firstPictureID: String? { sharedImageID ?? sourceAssetID }
+
+    /// Keeps another library photo it was found in, once. A shared picture stays first; the library photo follows.
+    func addSourcePhoto(_ assetID: String) {
+        guard assetID != sourceAssetID, !moreSourceAssetIDs.contains(assetID) else { return }
+        if sourceAssetID == nil && !hasSharedPicture { sourceAssetID = assetID } else { moreSourceAssetIDs.append(assetID) }
     }
 
     var coordinate: CLLocationCoordinate2D? {

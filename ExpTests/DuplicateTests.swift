@@ -180,3 +180,87 @@ struct DuplicateFinderTests {
         #expect(DuplicateFinder.existing(matching: key, featurePrint: nil, in: context) == nil)
     }
 }
+
+/// What a merge adds, and how the detail and the Map card describe it.
+@MainActor
+struct MergeAndSourceTests {
+    @Test func mergeReportsWhatItFilledAndKeepsBothPhotos() {
+        let saved = Experience(name: "Hollow Oak Furniture", summary: "Furniture store", category: .furniture,
+                               source: .photo, sourceAssetID: "photo-1")
+        let new = Experience(name: "Hollow Oak Furniture", summary: "Furniture", category: .furniture,
+                             address: "1012 Queen St E", openingHours: "Mon–Sat 10 AM–7 PM", source: .photo,
+                             sourceAssetID: "photo-2")
+        let filled = DuplicateFinder.merge(new, into: saved)
+        #expect(filled == [.address, .openingHours])
+        #expect(saved.sourceAssetIDs == ["photo-1", "photo-2"])
+        // The same photo again adds nothing.
+        DuplicateFinder.merge(new, into: saved)
+        #expect(saved.sourceAssetIDs == ["photo-1", "photo-2"])
+    }
+
+    /// A library photo merged into an experience found in a shared picture comes after it: two pages, two photos.
+    @Test func aSharedPictureStaysFirstWhenALibraryPhotoMergesIn() {
+        let shared = Experience(name: "Hollow Oak Furniture", summary: "Furniture store", category: .furniture,
+                                source: .shared, thumbnail: Data([1]))
+        shared.sharedImageID = "share-1"
+        let fromLibrary = Experience(name: "Hollow Oak Furniture", summary: "Furniture", category: .furniture,
+                                     source: .photo, sourceAssetID: "photo-1", thumbnail: Data([2]))
+        DuplicateFinder.merge(fromLibrary, into: shared)
+        #expect(shared.sourceAssetID == nil)
+        #expect(shared.thumbnail == Data([1]))
+        let pages = SourcePhoto.all(for: shared)
+        #expect(pages.map { $0.thumbnail } == [Data([1]), nil])
+        #expect(pages.map { $0.assetID } == [nil, "photo-1"])
+        #expect(pages.map { $0.groupID } == ["share-1", "photo-1"])
+    }
+
+    /// Shares saved before `sharedImageID` (a thumbnail and no library photo) keep their picture first too.
+    @Test func olderSharesKeepTheirPictureFirst() {
+        let shared = Experience(name: "Hay", summary: "", category: .furniture, source: .shared, thumbnail: Data([1]))
+        shared.addSourcePhoto("photo-1")
+        #expect(shared.sourceAssetID == nil)
+        #expect(SourcePhoto.all(for: shared).count == 2)
+    }
+
+    /// A share with no picture takes the library photo as its first.
+    @Test func aTextShareTakesTheLibraryPhoto() {
+        let shared = Experience(name: "Hay", summary: "", category: .furniture, source: .shared)
+        let fromLibrary = Experience(name: "Hay", summary: "", category: .furniture, source: .photo,
+                                     sourceAssetID: "photo-1", thumbnail: Data([2]))
+        DuplicateFinder.merge(fromLibrary, into: shared)
+        #expect(shared.sourceAssetID == "photo-1")
+        #expect(SourcePhoto.all(for: shared).map { $0.assetID } == ["photo-1"])
+    }
+
+    /// Finds from one shared picture group together, like finds from one library photo.
+    @Test func findsFromOneSharedPictureShareAGroup() throws {
+        let container = try ModelContainer(for: Experience.self, ScannedPhoto.self,
+                                           configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let context = ModelContext(container)
+        for name in ["Hay", "Bread & Butter"] {
+            let find = Experience(name: name, summary: "", category: .cafe, source: .shared, thumbnail: Data([1]))
+            find.sharedImageID = "share-1"
+            context.insert(find)
+        }
+        context.insert(Experience(name: "Elsewhere", summary: "", category: .cafe, source: .photo, sourceAssetID: "share-2"))
+        try context.save()
+        let pictureID: String? = "share-1"
+        let group = try context.fetch(FetchDescriptor<Experience>(
+            predicate: #Predicate { $0.sourceAssetID == pictureID || $0.sharedImageID == pictureID }))
+        #expect(Set(group.map { $0.name }) == ["Hay", "Bread & Butter"])
+        #expect(group.allSatisfy { $0.firstPictureID == "share-1" })
+    }
+
+    @Test func mergeSentences() {
+        #expect(MergedField.sentence([], name: "Hay") == "It was already on your map.")
+        #expect(MergedField.sentence([.openingHours], name: "Hollow Oak Furniture") == "Added its opening hours to Hollow Oak Furniture.")
+        #expect(MergedField.sentence([.address, .openingHours], name: "Hay") == "Added its address and opening hours to Hay.")
+    }
+
+    @Test func foundLabels() {
+        #expect(Experience.foundLabel(source: .photo, photoCount: 1, foundInPhoto: 1) == "From a photo")
+        #expect(Experience.foundLabel(source: .photo, photoCount: 1, foundInPhoto: 3) == "From a photo · 3 found")
+        #expect(Experience.foundLabel(source: .screenshot, photoCount: 1, foundInPhoto: 2) == "From a screenshot · 2 found")
+        #expect(Experience.foundLabel(source: .photo, photoCount: 3, foundInPhoto: 2) == "From 3 photos")
+    }
+}

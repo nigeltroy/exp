@@ -126,3 +126,26 @@ Patterned on Nike's and Pillow's onboarding flows on Mobbin, where the chrome st
 - **Duplicates** (`DuplicateRules`, `DuplicateFinder`): dated events on different days are always separate. Two finds with place IDs are the same only if the IDs are equal. Otherwise the names must match, and then: both placed → within 500 m; not both placed → the same category (or `other`), or photos whose Vision feature prints are within 0.35. A duplicate isn't saved again; the saved one gets any address, coordinates, place ID, hours, event date, thumbnail or link it was missing, and nothing is overwritten. The feature print is stored as `Experience.featurePrint`.
 - The "Already on your map" share state and the rejected-key card are designed (TMapMerged, TMapKeyRejected) and come in a later PR after design review.
 - Thresholds are a first cut, to be tuned on a tagged set of real photos with the pre-filter work.
+
+
+
+### Several experiences per photo, missing photos, merged sources (Dec 22)
+Design: canvas version 1797921980-a362, handoff `exp-design/handoffs/scanning-A-C-handoff.md` (boards XDetailMulti, XPhotoViewerMulti, XDetailMissingPhoto, XDetailTwoPhotos, TMapMerged).
+- **Extraction** returns a list: `{"experiences": [...]}` for Claude, Gemini and OpenAI, `GeneratedExperienceList` (`.maximumCount(5)`) on device. `ExtractedExperience.usable` keeps usable finds, each name once, at most 5. The pipeline saves each as its own `Experience` with the same `sourceAssetID`, and `Outcome.finds` says which were new and which merged.
+- **Detail**: "Also in this photo" lists the other experiences first found in the same photo (rows push their detail; in the Map sheet they push inside the sheet). The Found row reads "From a photo · N found", or "From N photos" for a merged experience.
+- **Photo viewer** pages through all of an experience's photos. With 2 or more experiences in the photo on screen, a bottom panel lists them ("Viewing" for the current one; the others open their detail). It hides while zoomed in.
+- **Missing photo**: when the asset is gone and there's no saved thumbnail, `MissingPhotoPlaceholder` shows the `photo.missing` template SVG on #E9EBF3 (36 pt with "Photo no longer in your library" in detail, 20 pt in To-do and Search rows). `PhotoLibraryImages` checks and caches whether an asset still exists.
+- **Merged sources**: `Experience.moreSourceAssetIDs` keeps later photos of the same experience; the detail photo pages between them with 7 pt dots.
+- **Already on your map**: a share that only matched saved experiences shows `AppModel.mergeNotice` on the Map card for 4 s, naming what was filled in (`MergedField.sentence`), with View. Merges during a scan are silent.
+
+### Several experiences per photo: review fixes
+
+- Finds from one shared picture share `Experience.sharedImageID` ("share-<inbox id>"); `firstPictureID` groups
+  "Also in this photo" and the viewer's panel for shared and library pictures alike.
+- A shared picture stays the first page: a library photo merged in later goes to `moreSourceAssetIDs`
+  (`hasSharedPicture`), so detail, viewer and "From 2 photos" agree.
+- "Photo no longer in your library" only when access is full and the asset isn't found (`PhotoLibraryImages.isGone`).
+  Nothing fetches assets while access is undecided, so no screen can bring up the iOS prompt.
+- One photo's finds are deduplicated only when name, date and address all match, so a poster's two dates stay two.
+- The viewer loads its panel once per page, resets zoom on a page change, and the detail pushes another experience
+  only after the viewer has closed.

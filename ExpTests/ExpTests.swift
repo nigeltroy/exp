@@ -6,14 +6,48 @@ import Foundation
 struct ExtractionParsingTests {
     @Test func decodesProviderJSON() throws {
         let json = """
-        {"isExperience": true, "name": "Hay", "summary": "Furniture store", "category": "furniture",
-         "address": "", "openingHours": "Mon-Sat 10 AM-6 PM", "eventDate": ""}
+        {"experiences": [
+          {"isExperience": true, "name": "Hay", "summary": "Furniture store", "category": "furniture",
+           "address": "", "openingHours": "Mon-Sat 10 AM-6 PM", "eventDate": ""},
+          {"isExperience": true, "name": "Corduroy Lounge", "summary": "Dessert bar", "category": "restaurant",
+           "address": "1012 Queen St E", "openingHours": "", "eventDate": ""}
+        ]}
         """
-        let result = try ProviderHTTP.decode(json)
-        #expect(result.isUsable)
-        #expect(result.resolvedCategory == .furniture)
-        #expect(result.parsedEventDate == nil)
-        #expect(result.address.nilIfEmpty == nil)
+        let results = try ProviderHTTP.decode(json)
+        #expect(results.count == 2)
+        let allUsable = results.allSatisfy { $0.isUsable }
+        #expect(allUsable)
+        #expect(results[0].name == "Hay")
+        #expect(results[0].resolvedCategory == .furniture)
+        #expect(results[0].parsedEventDate == nil)
+        #expect(results[0].address.nilIfEmpty == nil)
+        #expect(results[1].address == "1012 Queen St E")
+    }
+
+    /// A poster with one name on two dates is two experiences; the same name, date and address twice is one.
+    @Test func keepsTheSameNameOnDifferentDates() {
+        func item(_ date: String, _ address: String = "") -> ExtractedExperience {
+            ExtractedExperience(isExperience: true, name: "Jazz Night", summary: "", category: "concert",
+                                address: address, openingHours: "", eventDate: date)
+        }
+        #expect(ExtractedExperience.usable([item("2027-01-09"), item("2027-01-16")]).count == 2)
+        #expect(ExtractedExperience.usable([item("2027-01-09", "Rex"), item("2027-01-09", "Rex")]).count == 1)
+        #expect(ExtractedExperience.usable([item("2027-01-09", "Rex"), item("2027-01-09", "Massey Hall")]).count == 2)
+    }
+
+    @Test func decodesAnEmptyList() throws {
+        #expect(try ProviderHTTP.decode(#"{"experiences": []}"#).isEmpty)
+    }
+
+    @Test func keepsFiveUsableFindsEachOnce() {
+        func item(_ name: String, _ isExperience: Bool = true) -> ExtractedExperience {
+            ExtractedExperience(isExperience: isExperience, name: name, summary: "", category: "restaurant",
+                                address: "", openingHours: "", eventDate: "")
+        }
+        let list = [item("Dog", false), item("A Bakery One"), item("Two"), item("TWO"), item(""), item("Three"),
+                    item("Four"), item("Five"), item("Six"), item("Seven")]
+        let kept = ExtractedExperience.usable(list).map(\.name)
+        #expect(kept == ["A Bakery One", "Two", "Three", "Four", "Five"])
     }
 
     @Test func rejectsNonExperiences() {

@@ -21,6 +21,31 @@ final class AppModel {
     /// Shared items waiting to be read (shown on the Map card while > 0).
     private(set) var importingCount = 0
 
+    /// A shared item that was already on the map: the Map card says so for 4 seconds ("Already on your map").
+    /// Merges during a photo scan are silent.
+    struct MergeNotice: Equatable {
+        let experience: Experience
+        let sentence: String
+        let shownAt: Date
+    }
+
+    var mergeNotice: MergeNotice? {
+        didSet {
+            guard let notice = mergeNotice else { return }
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(4))
+                if self?.mergeNotice == notice { self?.mergeNotice = nil }
+            }
+        }
+    }
+
+    private func noteMerge(_ outcome: ExperiencePipeline.Outcome) {
+        guard let merge = outcome.onlyMerge else { return }
+        mergeNotice = MergeNotice(experience: merge.experience,
+                                  sentence: MergedField.sentence(merge.filled, name: merge.experience.name),
+                                  shownAt: .now)
+    }
+
     init(container: ModelContainer, preferences: Preferences = Preferences()) {
         self.container = container
         self.preferences = preferences
@@ -182,9 +207,10 @@ final class AppModel {
             read: { (item: ShareInbox.Item) in
                 do {
                     if let data = ShareInbox.imageData(for: item), let image = UIImage(data: data) {
-                        _ = try await pipeline.process(
+                        let outcome = try await pipeline.process(
                             image: image,
                             source: .shared,
+                            sharedImageID: "share-\(item.id.uuidString)",
                             capturedAt: item.createdAt,
                             sharedText: item.text,
                             url: item.url,
@@ -192,8 +218,10 @@ final class AppModel {
                             skipPrefilter: true,
                             into: context
                         )
+                        noteMerge(outcome)
                     } else {
-                        _ = try await pipeline.process(sharedText: item.text, url: item.url, nearby: location.lastLocation, into: context)
+                        let outcome = try await pipeline.process(sharedText: item.text, url: item.url, nearby: location.lastLocation, into: context)
+                        noteMerge(outcome)
                     }
                 } catch ExtractionError.modelUnavailable {
                     throw ShareImportLoop.ReadError.modelUnavailable
@@ -231,6 +259,13 @@ extension AppModel {
         context.insert(Experience(name: "Winter Night Market", summary: "Night market", category: .market,
                                   coordinate: .init(latitude: 43.6505, longitude: -79.3592),
                                   eventDate: Date.now.addingTimeInterval(10 * day), source: .shared))
+        // Two finds from one shared picture ("Also in this photo").
+        for (name, summary) in [("Hollow Oak", "Furniture store"), ("Bread & Butter", "Bakery")] {
+            let find = Experience(name: name, summary: summary, category: name == "Hollow Oak" ? .furniture : .cafe,
+                                  source: .shared, thumbnail: swatch)
+            find.sharedImageID = "share-uitest"
+            context.insert(find)
+        }
         try? context.save()
     }
 }
