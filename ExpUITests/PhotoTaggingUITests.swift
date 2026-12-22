@@ -18,8 +18,8 @@ final class PhotoTaggingUITests: XCTestCase {
 
         // Photos stays off in exp., so nothing is scanned.
         let app = XCUIApplication()
-        app.launchArguments += ["-onboarding.completed", "YES", "-sources.photos", "NO", "-scan.range", "all",
-                                "-uitest.seedExperiences", "YES", "-uitest.seedTagging", "YES", "-uitest.toastSeconds", "15",
+        app.launchArguments += ["-onboarding.completed", "YES", "-sources.photos", "NO",
+                                "-uitest.seedExperiences", "YES", "-uitest.seedTagging", "YES", "-uitest.toastSeconds", "60",
                                 "-developer.photoTagging", tagging ? "YES" : "NO"]
         app.launch()
         return app
@@ -51,14 +51,16 @@ final class PhotoTaggingUITests: XCTestCase {
         XCTAssertTrue(app.buttons["tagging.clear"].waitForExistence(timeout: 3), "Clear shows once something is tagged")
 
         let category = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Category of Kiln Coffee'")).firstMatch
-        for _ in 0..<3 where !category.isHittable { app.swipeUp() }
+        scrollClear(category, in: app)
         category.tap()
-        app.buttons["Café"].firstMatch.tap()
+        let cafe = app.buttons["Café"].firstMatch
+        XCTAssertTrue(cafe.waitForExistence(timeout: 5), "The category menu opens")
+        cafe.tap()
         XCTAssertTrue(app.staticTexts["exp. said Shop"].waitForExistence(timeout: 3))
         attach(app, "One photo – new category")
 
         let addMissed = app.buttons["tagging.addMissed"]
-        for _ in 0..<3 where !addMissed.isHittable { app.swipeUp() }
+        scrollClear(addMissed, in: app)
         addMissed.tap()
         let name = app.textFields["tagging.missedName"]
         XCTAssertTrue(name.waitForExistence(timeout: 3))
@@ -68,7 +70,7 @@ final class PhotoTaggingUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Added by you"].waitForExistence(timeout: 3))
 
         let addTag = app.buttons["tagging.addTag"]
-        for _ in 0..<3 where !addTag.isHittable { app.swipeUp() }
+        scrollClear(addTag, in: app)
         addTag.tap()
         let field = app.textFields["tagging.newTag"]
         XCTAssertTrue(field.waitForExistence(timeout: 3))
@@ -76,7 +78,10 @@ final class PhotoTaggingUITests: XCTestCase {
         field.typeText("Hand-painted\n")
         XCTAssertTrue(app.buttons["Remove hand-painted"].waitForExistence(timeout: 3))
         app.textFields["tagging.newTag"].typeText("\n")  // An empty Return closes the field.
-        app.buttons["Remove street"].firstMatch.tap()
+        let street = app.buttons["Remove street"].firstMatch
+        XCTAssertTrue(app.staticTexts["tagging.position"].waitForExistence(timeout: 5), "The bar is back once the keyboard is gone")
+        scrollClear(street, in: app)
+        street.tap()
         XCTAssertTrue(app.buttons["Put back street"].waitForExistence(timeout: 3))
         attach(app, "One photo – tags")
 
@@ -103,10 +108,10 @@ final class PhotoTaggingUITests: XCTestCase {
         let app = launch()
         openTagPhotos(app)
         XCTAssertFalse(app.buttons["tagPhotos.export"].exists, "No Export with nothing tagged")
-        app.buttons["tagPhotos.filter.tagged"].tap()
+        tapFilter("tagged", in: app) { $0.swipeLeft() }
         XCTAssertTrue(app.staticTexts["Nothing tagged yet"].waitForExistence(timeout: 3))
         attach(app, "Tag photos – nothing tagged")
-        app.buttons["tagPhotos.filter.all"].tap()
+        tapFilter("all", in: app) { $0.swipeRight() }
 
         app.buttons["tagPhotos.select"].tap()
         XCTAssertFalse(app.buttons["tagPhotos.filterOut"].isEnabled)
@@ -161,6 +166,28 @@ final class PhotoTaggingUITests: XCTestCase {
         for _ in 0..<3 where !stage.exists { app.swipeUp() }
         XCTAssertTrue(stage.waitForExistence(timeout: 5), "The panel shows under the photo")
         attach(app, "Experience detail – photo tagging")
+    }
+
+    /// Scrolls the list until an element is above the floating previous/next bar, which would take its tap.
+    private func scrollClear(_ element: XCUIElement, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        let bar = app.staticTexts["tagging.position"]
+        let limit = (bar.exists ? bar.frame.minY : app.frame.maxY - 80) - 30
+        // Short drags, held at the end so the list doesn't fling past.
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+        for _ in 0..<8 where !element.exists || element.frame.maxY > limit {
+            start.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)),
+                        withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
+        XCTAssertTrue(element.exists && element.frame.maxY <= limit, "Not clear of the bar: \(element)", file: file, line: line)
+    }
+
+    /// The filter chips scroll sideways: brings one on screen, then taps it.
+    private func tapFilter(_ name: String, in app: XCUIApplication, swipe: (XCUIElement) -> Void) {
+        let chip = app.buttons["tagPhotos.filter.\(name)"]
+        for _ in 0..<4 where !(chip.exists && app.frame.contains(chip.frame)) {
+            swipe(app.scrollViews.containing(.button, identifier: "tagPhotos.filter.nothingFound").firstMatch)
+        }
+        chip.tap()
     }
 
     private func attach(_ app: XCUIApplication, _ name: String) {

@@ -64,7 +64,11 @@ struct TagPhotosView: View {
 
     private func load() async {
         guard permissions.photos.canScan else { return }
-        let since = ScanStartPolicy.startDate(chosen: preferences.scanStartDate, access: permissions.photos)
+        // UI tests list the simulator's own photos, which are older than any scan range but "Everything". Not saved, so
+        // other tests keep their range.
+        let isUITest = UserDefaults.standard.bool(forKey: "uitest.seedTagging")
+        let since = isUITest ? .distantPast
+            : ScanStartPolicy.startDate(chosen: preferences.scanStartDate, access: permissions.photos)
         let keys = await Self.identifiers(since: since)
         guard !Task.isCancelled else { return }
         tagging.refreshStages()
