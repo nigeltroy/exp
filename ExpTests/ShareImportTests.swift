@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import Exp
 
-/// Shared items survive outages, can't hold up the queue, and get 3 tries an hour apart.
+/// Shared items survive outages, can't hold up the queue, get 3 tries an hour apart, and are never deleted on failure.
 @MainActor
 struct ShareImportTests {
     private let start = Date(timeIntervalSince1970: 1_800_000_000)
@@ -71,9 +71,29 @@ struct ShareImportTests {
 
         result = await pass([bad], store: store, at: start.addingTimeInterval(3600), outcome: fail)
         #expect(store.record(for: bad.id).tries == 2)
-        result = await pass([bad], store: store, at: start.addingTimeInterval(7200), outcome: fail)
-        #expect(result.removed == [bad.id], "Dropped on the third try")
-        #expect(store.records[bad.id] == nil)
+        result = await pass([bad, good], store: store, at: start.addingTimeInterval(7200), outcome: fail)
+        #expect(result.removed == [good.id], "The third failed try keeps the item in the inbox")
+        #expect(store.record(for: bad.id).tries == 3)
+
+        // Given up: later passes, however late, don't read it, but still read the others.
+        let other = Item()
+        var tried: [UUID] = []
+        await ShareImportLoop.run([bad, other], store: store, now: { start.addingTimeInterval(30 * 86_400) },
+                                  read: { tried.append($0.id) }, remove: { _ in })
+        #expect(tried == [other.id])
+        #expect(ShareImportLoop.due([bad, other], store: store, now: start.addingTimeInterval(30 * 86_400)).map(\.id) == [other.id])
+    }
+
+    @Test func aLongOutageNeverDeletesAShare() async {
+        let store = MemoryStore()
+        let item = Item()
+        for minute in 0..<(48 * 60) where minute % 10 == 0 {
+            let result = await pass([item], store: store, at: start.addingTimeInterval(Double(minute) * 60)) { _ in
+                .failed(.transient(retryAfter: nil))
+            }
+            #expect(result.removed.isEmpty)
+        }
+        #expect(store.record(for: item.id).tries == 3)
     }
 
     @Test func aReadClearsTheRecord() async {
@@ -81,7 +101,7 @@ struct ShareImportTests {
         let item = Item()
         _ = await pass([item], store: store, at: start) { _ in .failed(.counted) }
         let result = await pass([item], store: store, at: start.addingTimeInterval(3600)) { _ in nil }
-        #expect(result.removed == [item.id])
+        #expect(result.removed == [item.id], "Removed from the inbox once read")
         #expect(store.records[item.id] == nil)
     }
 

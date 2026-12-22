@@ -2,7 +2,7 @@ import Foundation
 
 /// A shared item's failed reads so far.
 nonisolated struct ShareRecord: Codable, Equatable, Sendable {
-    /// Failed tries. At `ScanRetryPolicy.maxAttempts` the item is dropped.
+    /// Failed tries. At `ScanRetryPolicy.maxAttempts` the item is no longer tried automatically.
     var tries = 0
     /// Times a transient error (timeout, rate limit, provider down) stopped importing on this item without a try.
     var stops = 0
@@ -13,7 +13,8 @@ nonisolated struct ShareRecord: Codable, Equatable, Sendable {
 /// What to do with a shared item that couldn't be read. Being offline, a rejected key or a cancel isn't the item's
 /// fault: it stays queued without using a try, however often. A transient error stops importing too, but on the
 /// third stop it uses a try and importing moves on, so one item can't hold up the queue. Anything else uses a try.
-/// After `maxAttempts` tries the item is dropped, and tries are an hour apart.
+/// Tries are an hour apart. After `maxAttempts` tries the item is kept but no longer tried automatically: the inbox
+/// copy may be the only one, so it waits for the person to retry or delete it.
 nonisolated enum ShareImportPolicy {
     static let maxAttempts = ScanRetryPolicy.maxAttempts
     static let maxStops = ScanRetryPolicy.maxInterruptions
@@ -23,8 +24,8 @@ nonisolated enum ShareImportPolicy {
         case keepAndStop
         /// Keep it with a try used, and go on to the next item.
         case keepAndContinue
-        /// Tried `maxAttempts` times: remove it.
-        case drop
+        /// Tried `maxAttempts` times: keep it, stop trying it automatically, and go on to the next item.
+        case giveUp
     }
 
     static func decide(_ failure: ScanFailure, record: inout ShareRecord, now: Date) -> Decision {
@@ -44,11 +45,12 @@ nonisolated enum ShareImportPolicy {
     private static func useTry(_ record: inout ShareRecord, now: Date) -> Decision {
         record.tries += 1
         record.lastTried = now
-        return record.tries >= maxAttempts ? .drop : .keepAndContinue
+        return record.tries >= maxAttempts ? .giveUp : .keepAndContinue
     }
 
-    /// Not tried yet, or the last try failed at least `retryDelay` ago.
+    /// Fewer than `maxAttempts` tries, and none yet or the last at least `retryDelay` ago.
     static func mayTry(_ record: ShareRecord, now: Date) -> Bool {
+        guard record.tries < maxAttempts else { return false }
         guard let lastTried = record.lastTried else { return true }
         return now.timeIntervalSince(lastTried) >= ScanRetryPolicy.retryDelay
     }
@@ -89,8 +91,13 @@ enum ShareImportLoop {
         case failed(ScanFailure)
     }
 
+    /// Items that may be tried now (callers count these for the Map's "importing" card).
+    static func due<Item: Identifiable>(_ items: [Item], store: ShareRecordStore, now: Date = .now) -> [Item] where Item.ID == UUID {
+        items.filter { ShareImportPolicy.mayTry(store.record(for: $0.id), now: now) }
+    }
+
     /// Reads each item oldest first. `read` throws `ReadError`; `remove` takes an item out of the inbox.
-    /// `onHandled` is called for every item this pass is done with (read, dropped, kept or skipped).
+    /// `onHandled` is called for every item this pass is done with (read, kept or skipped).
     static func run<Item: Identifiable>(
         _ items: [Item],
         store: ShareRecordStore,
@@ -117,11 +124,9 @@ enum ShareImportLoop {
                 case .keepAndStop:
                     store.set(record, for: item.id)
                     return
-                case .keepAndContinue:
+                case .keepAndContinue, .giveUp:
+                    // Never deleted on failure: given-up items wait for a manual retry or delete.
                     store.set(record, for: item.id)
-                case .drop:
-                    remove(item)
-                    store.set(nil, for: item.id)
                 }
             }
             onHandled()

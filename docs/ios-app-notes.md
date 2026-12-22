@@ -114,5 +114,8 @@ Patterned on Nike's and Pillow's onboarding flows on Mobbin, where the chrome st
   - A transient error (timeout, rate limit, provider down) stops the pass too, but the third stop on one item uses a
     try and the pass moves on, so one item can't hold up the queue.
   - Anything else uses a try. Tries are at least an hour apart (`ScanRetryPolicy.retryDelay`); an item tried less
-    than an hour ago is skipped and the rest are still read. The third try drops it.
-  - `ShareRecord` (tries, stops, last try) is kept in UserDefaults and cleared once the item is read or dropped.
+    than an hour ago is skipped and the rest are still read.
+  - A share is never deleted on failure: the inbox copy may be the only one. After the third try it stays in the inbox
+    but isn't tried automatically; the retry UI will list these to retry or delete.
+  - Items not due now are left out before counting, so the Map's "importing" card doesn't show for them.
+  - `ShareRecord` (tries, stops, last try) is kept in UserDefaults and cleared once the item is read.

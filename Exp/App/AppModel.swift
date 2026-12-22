@@ -163,7 +163,9 @@ final class AppModel {
     /// Reads everything the share extension queued while the app was closed.
     func importSharedItems() async {
         guard !isImportingShares else { return }
-        let items = ShareInbox.pending()
+        let records = DefaultsShareRecordStore()
+        // Items waiting out the hour, or given up on after 3 tries, aren't read now, so they don't show as importing.
+        let items = ShareImportLoop.due(ShareInbox.pending(), store: records)
         guard !items.isEmpty else { return }
         isImportingShares = true
         importingCount = items.count
@@ -175,7 +177,7 @@ final class AppModel {
         let context = container.mainContext
         await ShareImportLoop.run(
             items,
-            store: DefaultsShareRecordStore(),
+            store: records,
             read: { (item: ShareInbox.Item) in
                 do {
                     if let data = ShareInbox.imageData(for: item), let image = UIImage(data: data) {
