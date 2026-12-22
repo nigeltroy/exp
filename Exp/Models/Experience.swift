@@ -88,17 +88,61 @@ final class Experience {
     }
 }
 
-/// Records each library photo that has been read, so a scan can resume across launches.
+/// Records each library photo the scanner has tried, so a scan can resume across launches and a photo that
+/// keeps failing isn't retried forever.
 @Model
 final class ScannedPhoto {
     @Attribute(.unique) var localIdentifier: String
     var scannedAt: Date
     var foundExperience: Bool
+    /// True once the photo was read to the end (an experience found or not). False while it has only failed.
+    var isFinished: Bool = true
+    /// Failed reads so far (network, provider or decoding errors). At `ScanRetryPolicy.maxAttempts` the
+    /// scanner stops trying until the person retries by hand.
+    var failedAttempts: Int = 0
+    /// The last failure, for the retry UI and for debugging. Nil once read.
+    var lastError: String?
 
     init(localIdentifier: String, foundExperience: Bool) {
         self.localIdentifier = localIdentifier
         self.scannedAt = .now
         self.foundExperience = foundExperience
+    }
+
+    /// A photo that has failed and not been read yet.
+    init(failedLocalIdentifier localIdentifier: String, error: String) {
+        self.localIdentifier = localIdentifier
+        self.scannedAt = .now
+        self.foundExperience = false
+        self.isFinished = false
+        self.failedAttempts = 1
+        self.lastError = error
+    }
+
+    /// Whether the automatic scan should read this photo again.
+    var needsReading: Bool { ScanRetryPolicy.shouldRead(isFinished: isFinished, failedAttempts: failedAttempts) }
+
+    func recordSuccess(foundExperience found: Bool) {
+        isFinished = true
+        foundExperience = found
+        lastError = nil
+        scannedAt = .now
+    }
+
+    func recordFailure(_ error: String) {
+        failedAttempts += 1
+        lastError = error
+        scannedAt = .now
+    }
+}
+
+/// How often the automatic scan retries a photo that failed to be read.
+nonisolated enum ScanRetryPolicy {
+    /// Tries before the scanner gives up on a photo until the person asks to retry.
+    static let maxAttempts = 3
+
+    static func shouldRead(isFinished: Bool, failedAttempts: Int) -> Bool {
+        !isFinished && failedAttempts < maxAttempts
     }
 }
 

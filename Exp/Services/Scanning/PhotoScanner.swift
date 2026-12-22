@@ -5,9 +5,10 @@ import SwiftData
 import UIKit
 import CoreLocation
 
-/// Works through the photo library newest to oldest, back up to one year, skipping videos.
-/// With "Selected photos" it reads only the user's selection. Progress survives relaunches because every
-/// photo read is recorded as a `ScannedPhoto`.
+/// Works through the photo library newest to oldest, back up to one year, skipping videos, in batches of
+/// `batchSize` so memory stays flat however large the library is. With "Selected photos" it reads only the
+/// user's selection. Progress survives relaunches because every photo tried is recorded as a `ScannedPhoto`;
+/// one that fails is retried on later runs up to `ScanRetryPolicy.maxAttempts` times.
 @Observable
 final class PhotoScanner: NSObject, PHPhotoLibraryChangeObserver {
     enum Phase: Equatable {
@@ -24,6 +25,8 @@ final class PhotoScanner: NSObject, PHPhotoLibraryChangeObserver {
     /// Creation date of the photo being read; drives "Now on March."
     private(set) var currentDate: Date?
     private(set) var foundCount = 0
+    /// Photos the automatic scan gave up on after `ScanRetryPolicy.maxAttempts` failures.
+    private(set) var failedCount = 0
 
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var container: ModelContainer?
@@ -73,73 +76,146 @@ final class PhotoScanner: NSObject, PHPhotoLibraryChangeObserver {
         await task?.value
     }
 
+    /// Photos handled per batch. Only this many `PHAsset`s and checkpoint rows are held at once.
+    nonisolated static let batchSize = 50
+
     private func run(container: ModelContainer, pipeline: ExperiencePipeline) async {
         let context = container.mainContext
-        let alreadyScanned = Set(((try? context.fetch(FetchDescriptor<ScannedPhoto>())) ?? []).map(\.localIdentifier))
-
+        // A lazy fetch result: PhotoKit faults assets in as they're asked for, so a large library isn't
+        // loaded into memory up front.
         let assets = Self.fetchAssets()
-        let pending = assets.filter { !alreadyScanned.contains($0.localIdentifier) }
-        // Where you were when each photo was taken, from the photos that know.
+        // Where you were when each photo was taken, from the photos that know (dates and coordinates only).
         let locations = PhotoLocationIndex.build(from: assets)
 
+        refreshFailedCount()
         totalCount = assets.count
-        processedCount = assets.count - pending.count
+        processedCount = 0
         foundCount = 0
         phase = .scanning
 
-        for asset in pending {
-            if Task.isCancelled { break }
-            currentDate = asset.creationDate
+        var offset = 0
+        batches: while offset < assets.count {
+            let end = min(offset + Self.batchSize, assets.count)
+            let batch = assets.objects(at: IndexSet(integersIn: offset..<end))
+            offset = end
 
-            var found = false
-            if let image = await Self.loadImage(for: asset) {
-                do {
-                    let outcome = try await pipeline.process(
-                        image: image,
-                        source: asset.mediaSubtypes.contains(.photoScreenshot) ? .screenshot : .photo,
-                        assetID: asset.localIdentifier,
-                        capturedAt: asset.creationDate,
-                        // The photo's own location, else one borrowed from photos taken around the same
-                        // time. Never the phone's current location: you may be somewhere else now.
-                        assetLocation: asset.location ?? locations.location(near: asset.creationDate),
-                        nearby: nil,
-                        home: homeLocation(),
-                        into: context
-                    )
-                    found = outcome.found
-                } catch ExtractionError.modelUnavailable {
-                    // Don't mark the photo as read: it gets another go once the model is ready.
-                    phase = .modelUnavailable
-                    return
-                } catch {
-                    // Network or decoding failure: leave unrecorded to retry next run.
+            let records = Self.records(for: batch.map(\.localIdentifier), in: context)
+
+            for asset in batch {
+                if Task.isCancelled { break batches }
+                let record = records[asset.localIdentifier]
+                // Read already, or failed `ScanRetryPolicy.maxAttempts` times: counted as done, not read again.
+                if let record, !record.needsReading {
+                    processedCount += 1
                     continue
                 }
+                currentDate = asset.creationDate
+
+                switch await read(asset, locations: locations, pipeline: pipeline, context: context) {
+                case .read(let found):
+                    if let record {
+                        record.recordSuccess(foundExperience: found)
+                    } else {
+                        context.insert(ScannedPhoto(localIdentifier: asset.localIdentifier, foundExperience: found))
+                    }
+                    if found { foundCount += 1 }
+                case .failed(let message):
+                    // Network, provider or decoding failure: counted, and retried on a later run until the limit.
+                    if let record {
+                        record.recordFailure(message)
+                    } else {
+                        context.insert(ScannedPhoto(failedLocalIdentifier: asset.localIdentifier, error: message))
+                    }
+                case .modelUnavailable:
+                    // Not counted against the photo: it gets another go once the model is ready.
+                    phase = .modelUnavailable
+                    try? context.save()
+                    return
+                }
+                try? context.save()
+                processedCount += 1
             }
-            context.insert(ScannedPhoto(localIdentifier: asset.localIdentifier, foundExperience: found))
-            try? context.save()
-            processedCount += 1
-            if found { foundCount += 1 }
         }
 
         if !Task.isCancelled {
             phase = .finished
             currentDate = nil
         }
+        refreshFailedCount()
     }
 
-    /// Images from the last 12 months, newest first. Limited access returns only the user's selection.
-    nonisolated static func fetchAssets() -> [PHAsset] {
+    private enum ReadResult {
+        case read(found: Bool)
+        case failed(String)
+        case modelUnavailable
+    }
+
+    private func read(_ asset: PHAsset, locations: PhotoLocationIndex, pipeline: ExperiencePipeline, context: ModelContext) async -> ReadResult {
+        guard let image = await Self.loadImage(for: asset) else {
+            // iCloud download failed or the photo can't be decoded.
+            return .failed("The photo couldn't be loaded")
+        }
+        do {
+            let outcome = try await pipeline.process(
+                image: image,
+                source: asset.mediaSubtypes.contains(.photoScreenshot) ? .screenshot : .photo,
+                assetID: asset.localIdentifier,
+                capturedAt: asset.creationDate,
+                // The photo's own location, else one borrowed from photos taken around the same
+                // time. Never the phone's current location: you may be somewhere else now.
+                assetLocation: asset.location ?? locations.location(near: asset.creationDate),
+                nearby: nil,
+                home: homeLocation(),
+                into: context
+            )
+            return .read(found: outcome.found)
+        } catch ExtractionError.modelUnavailable {
+            return .modelUnavailable
+        } catch {
+            return .failed(String(describing: error))
+        }
+    }
+
+    /// Checkpoint rows for one batch only, keyed by asset ID.
+    private static func records(for identifiers: [String], in context: ModelContext) -> [String: ScannedPhoto] {
+        let descriptor = FetchDescriptor<ScannedPhoto>(predicate: #Predicate { identifiers.contains($0.localIdentifier) })
+        let rows = (try? context.fetch(descriptor)) ?? []
+        return Dictionary(rows.map { ($0.localIdentifier, $0) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    // MARK: Photos that failed
+
+    /// The automatic scan stops trying a photo after `ScanRetryPolicy.maxAttempts` failures. These stay
+    /// until the person retries them (the retry UI comes with the design for point 7).
+    func refreshFailedCount() {
+        guard let context = container?.mainContext else { return }
+        let limit = ScanRetryPolicy.maxAttempts
+        let descriptor = FetchDescriptor<ScannedPhoto>(predicate: #Predicate { !$0.isFinished && $0.failedAttempts >= limit })
+        failedCount = (try? context.fetchCount(descriptor)) ?? 0
+    }
+
+    /// The person asked to try the failed photos again: clears their failure count and restarts the scan.
+    /// Pass identifiers to retry only some of them.
+    func retryFailed(_ identifiers: [String]? = nil) {
+        guard let context = container?.mainContext else { return }
+        let descriptor = FetchDescriptor<ScannedPhoto>(predicate: #Predicate { !$0.isFinished })
+        for record in (try? context.fetch(descriptor)) ?? [] where identifiers?.contains(record.localIdentifier) ?? true {
+            record.failedAttempts = 0
+        }
+        try? context.save()
+        refreshFailedCount()
+        start()
+    }
+
+    /// Images from the last 12 months, newest first, as a lazy fetch result. Limited access returns only the
+    /// user's selection.
+    nonisolated static func fetchAssets() -> PHFetchResult<PHAsset> {
         let options = PHFetchOptions()
         let since = Calendar.current.date(byAdding: lookback, to: .now) ?? .distantPast
         options.predicate = NSPredicate(format: "creationDate >= %@", since as NSDate)
         options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
         options.includeHiddenAssets = false
-        let result = PHAsset.fetchAssets(with: .image, options: options)
-        var assets: [PHAsset] = []
-        assets.reserveCapacity(result.count)
-        result.enumerateObjects { asset, _, _ in assets.append(asset) }
-        return assets
+        return PHAsset.fetchAssets(with: .image, options: options)
     }
 
     private nonisolated static func loadImage(for asset: PHAsset) async -> UIImage? {

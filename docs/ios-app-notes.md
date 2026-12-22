@@ -91,3 +91,8 @@ Patterned on Nike's and Pillow's onboarding flows on Mobbin, where the chrome st
 - The old step fades out in place in 0.12 s. The new title, then the sheet content, slide 36 pt in from the direction of travel (`.onboardingEntrance`). With Reduce Motion on, they only fade.
 - The steps have explicit zIndex values. Without them, SwiftUI drew the leaving step behind the background, so it vanished instead of fading.
 - Fix (Dec 20): the shared sheet now moves with `.offset`, not `.padding`. Padding it off screen on Welcome and "You're set" made the stack taller than the screen and pushed the bottom button under the home indicator on steps 1 and 6. `OnboardingLayoutUITests` checks that the button ends above the home indicator. Debug builds accept `-uitest.onboardingStep N` to open onboarding at a given step.
+
+### Scan batches and retry limit (Dec 22)
+- `PhotoScanner` keeps the library as a lazy `PHFetchResult` and works through it in batches of 50: only that batch's `PHAsset`s and `ScannedPhoto` rows are in memory, instead of every asset and every checkpoint ID. `PhotoLocationIndex` keeps only dates and coordinates of geotagged photos.
+- `ScannedPhoto` gains `isFinished`, `failedAttempts` and `lastError` (defaults keep earlier rows as read). A photo that fails to load or be read is recorded as a failure and retried on later scans, up to `ScanRetryPolicy.maxAttempts` (3). After that it's skipped until `PhotoScanner.retryFailed()` is called; `failedCount` counts those photos. The retry UI follows design review.
+- Progress now counts every photo in range, read earlier or now, so the bar reaches the end even when some photos failed.
