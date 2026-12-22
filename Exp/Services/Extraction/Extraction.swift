@@ -77,6 +77,8 @@ nonisolated enum ExtractionError: Error {
     case modelUnavailable
     case missingKey
     case badResponse(String)
+    /// The provider answered with an error status (429 rate limit, 5xx outage, 401 bad key…).
+    case providerHTTP(status: Int, body: String)
 }
 
 /// Shared prompt text so every provider is asked the same thing.
