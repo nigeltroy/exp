@@ -31,7 +31,7 @@ struct FailedPhotosView: View {
                             retry([row.localIdentifier])
                         }
                         // The row sets its own 72 pt height; the List adds no vertical inset.
-                        .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+                        .listRowInsets(.vertical, 0)
                         .swipeActions(edge: .trailing) {
                             Button("Skip") {
                                 scanner.skipFailed(row.localIdentifier)
@@ -60,7 +60,7 @@ struct FailedPhotosView: View {
                             retryShares([item.id])
                         }
                         // The row sets its own 72 pt height; the List adds no vertical inset.
-                        .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+                        .listRowInsets(.vertical, 0)
                         .swipeActions(edge: .trailing) {
                             Button("Delete", role: .destructive) { deleting = item }
                         }
