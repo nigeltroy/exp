@@ -136,6 +136,9 @@ final class PhotoTaggingUITests: XCTestCase {
         app.buttons["tagPhotos.select"].tap()
         photos.element(boundBy: 1).tap()
         app.buttons["tagPhotos.keep"].tap()
+        // The toast slides up over Export, so a tap before it settles lands on the toast.
+        XCTAssertTrue(app.staticTexts["1 photo marked Keep."].waitForExistence(timeout: 3))
+        sleep(1)
         app.buttons["tagPhotos.export"].tap()
         let share = app.buttons["export.share"]
         XCTAssertTrue(share.waitForExistence(timeout: 5))

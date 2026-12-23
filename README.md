@@ -31,7 +31,7 @@ python3 scripts/ci/select_tests.py explain Exp/Features/Todo/TodoTab.swift
 - Changes to `Exp/App`, project settings, fonts or the CI scripts run everything. Changes that no test covers are only built, and documentation changes skip the build.
 - A failed test gets one second try. If that passes, the run passes and names the test in a "Flaky test" warning.
 - CI turns off the simulator services exp. doesn't use (widgets, Siri, Health and so on), because setting them up overloads GitHub's Macs. The list is in `scripts/ci/quiet_simulator.py`: if exp. starts to use one, remove it there.
-- When GitHub has no Mac free, the run ends as cancelled after about 15 minutes. `.github/workflows/retry-no-runner.yml` queues it again, up to 10 tries.
+- When GitHub has no Mac free, the run ends as cancelled after about 15 minutes. `.github/workflows/retry-no-runner.yml` queues it again, up to 20 tries.
 
 ## Layout
 

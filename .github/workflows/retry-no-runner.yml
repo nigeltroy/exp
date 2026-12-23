@@ -17,10 +17,10 @@ permissions:
 jobs:
   retry:
     name: Queue it again
-    # 10 tries is about two and a half hours of waiting.
+    # 20 tries is about five hours of waiting. (One run on Dec 22 needed 8.)
     if: >-
       contains(fromJSON('["failure", "cancelled"]'), github.event.workflow_run.conclusion)
-      && github.event.workflow_run.run_attempt < 10
+      && github.event.workflow_run.run_attempt < 20
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
