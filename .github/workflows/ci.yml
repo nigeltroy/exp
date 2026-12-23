@@ -36,6 +36,7 @@ jobs:
         id: select
         run: |
           python3 -m unittest discover -s scripts/ci -p "test_*.py"
+          python3 -m unittest discover -s scripts/tagging -p "test_*.py"
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             python3 scripts/ci/select_tests.py select --base HEAD^1 --args-file "$RUNNER_TEMP/only-testing.txt"
           else

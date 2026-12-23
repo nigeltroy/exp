@@ -39,7 +39,7 @@ ASSETS = "Exp/Resources/Assets.xcassets/"
 BUILD_ONLY = ("ShareExtension/",)
 # Not part of the app or of how CI builds it.
 IGNORED = re.compile(r"^(docs/|[^/]+\.md$|\.gitignore$|LICENSE|\.github/PULL_REQUEST_TEMPLATE|scripts/check\.sh$"
-                     r"|\.github/dependabot\.yml$|\.github/workflows/retry-no-runner\.yml$|scripts/ci/(test_)?retry_no_runner\.py$)")
+                     r"|\.github/dependabot\.yml$|\.github/workflows/retry-no-runner\.yml$|scripts/ci/(test_)?retry_no_runner\.py$|scripts/tagging/)")
 
 IDENT = re.compile(r"[A-Za-z_]\w*")
 TYPE_DECL = re.compile(r"\b(?:struct|class|enum|protocol|actor|typealias)\s+(?!func\b|var\b|let\b)(\w+)")
