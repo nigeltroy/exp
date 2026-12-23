@@ -52,10 +52,25 @@ class FilterTests(unittest.TestCase):
         late = photo(labels=[("dog", 0.9)] * FILTER.max_labels + [("storefront", 0.8)])
         self.assertFalse(FILTER.now(late))
 
-    def test_a_changed_rule_is_an_error(self):
-        changed = s.EXTRACTION.read_text(encoding="utf-8").replace("|| !matchingLabels", "&& !matchingLabels")
-        with self.assertRaises(s.ScoreError):
-            s.Filter.from_swift(changed)
+    def test_any_changed_part_of_the_filter_is_an_error(self):
+        swift = s.EXTRACTION.read_text(encoding="utf-8")
+        for name, old, new in (
+            ("isCandidate", "|| !matchingLabels", "&& !matchingLabels"),
+            ("wordCount", ".split(whereSeparator: \\.isWhitespace).count", ".count"),
+            ("matchingLabels", "label.localizedCaseInsensitiveContains($0)", "label == $0"),
+            ("usedLabels", "all.filter { $0.confidence > labelThreshold }", "all.filter { $0.confidence >= 0.2 }"),
+            ("analyze", "            .filter { $0.confidence > labelThreshold }", "            .filter { $0.confidence >= 0.2 }"),
+        ):
+            with self.subTest(name):
+                self.assertEqual(swift.count(old), 1)
+                with self.assertRaisesRegex(s.ScoreError, f"^{name} changed"):
+                    s.Filter.from_swift(swift.replace(old, new))
+
+    def test_new_numbers_and_hints_are_picked_up(self):
+        swift = s.EXTRACTION.read_text(encoding="utf-8")
+        changed = s.Filter.from_swift(swift.replace("minimumWords = 3", "minimumWords = 7").replace('"menu"', '"menu", "neon"'))
+        self.assertEqual(changed.minimum_words, 7)
+        self.assertIn("neon", changed.hints)
 
     def test_never_without_words(self):
         rule = FILTER.rules()["Filter now, never without words"]
@@ -102,6 +117,16 @@ class ScoreTests(unittest.TestCase):
         self.assertNotIn("answers differently", s.report([photo("0007", passed=False)], FILTER))
 
 
+class ReportedTests(unittest.TestCase):
+    def test_reported_photos_are_counted_and_listed_but_not_scored(self):
+        reported = {**photo("0009", stage="found", found=["A"], passed=True, words=["a b c"]),
+                    "reports": [{"reason": "wrongCategory", "details": "It's a\ncafe", "createdAt": "2026-12-22T17:05:00Z"}]}
+        text = s.report([reported], FILTER, list_photos=True)
+        self.assertIn("Reported from the app, not scored: 1 photos", text)
+        self.assertIn("0009 wrongCategory: It's a cafe", text)
+        self.assertIn("Not an experience: 0 of 0", text)
+
+
 class ExportTests(unittest.TestCase):
     def test_newest_answer_wins_and_photos_count_once(self):
         labels = [("wood", 0.62)]
@@ -112,6 +137,12 @@ class ExportTests(unittest.TestCase):
 
     def test_photos_without_labels_are_never_merged(self):
         self.assertEqual(len(s.merge([("a", export(photo("0001"), photo("0002")))])), 2)
+
+    def test_exports_with_the_same_name_stay_apart(self):
+        first, second = export(photo("0001", verdict="keep")), export(photo("0001", verdict="filterOut"), at="2026-12-22T19:00:00Z")
+        photos = s.merge([("photos.json", first), ("photos.json", second)])
+        self.assertEqual({p["id"]: p["you"]["verdict"] for p in photos},
+                         {"1:photos.json/0001": "keep", "2:photos.json/0001": "filterOut"})
 
     def test_split_keeps_a_day_together_and_uses_both_sides(self):
         self.assertEqual(s.is_held_back(photo("1")), s.is_held_back(photo("2", words=["other"])))

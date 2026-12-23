@@ -6,7 +6,8 @@
   score_tags.py EXPORT --part check    only the photos held back to check a change
   score_tags.py EXPORT --list          also name each photo that went wrong
 
-Exports come from Settings > Developer > Photo tagging. They hold someone's own photos: never commit them.
+Exports come from Settings > Developer > Photo tagging. They hold someone's own photos: never commit them, and
+keep --list output (notes, place names) out of commits and pull requests too.
 Only the words, labels and answers in photos.json are read. Nothing is extracted or sent anywhere.
 
 The filter is replayed from the words and labels, with its numbers and label hints read from
@@ -15,7 +16,7 @@ Trying a new prompt needs the AI itself; this only scores the finds already in t
 
 What counts as a photo exp. should read: marked Keep, or not marked but with a place added or a category
 corrected. Marked Filter out: it shouldn't. Anything else isn't scored. Shared pictures skip the filter, so they
-only count towards the finds.
+only count towards the finds. Problems reported from the app are counted and listed, but not scored.
 """
 from __future__ import annotations
 
@@ -28,8 +29,16 @@ import zipfile
 from pathlib import Path
 
 EXTRACTION = Path(__file__).resolve().parents[2] / "Exp/Services/Extraction/Extraction.swift"
-# The rule `Filter.now` copies. If Swift's changes, this has to be changed with it.
-RULE = "wordCount(result.text) >= minimumWords || !matchingLabels(result.labels).isEmpty"
+# The Swift that `Filter` copies, by function. If Swift's changes, both have to be changed with it.
+HINTS = re.compile(r"let hints = \[(.*?)\]", re.S)
+COPIED = {
+    "isCandidate": "wordCount(result.text) >= minimumWords || !matchingLabels(result.labels).isEmpty",
+    "wordCount": 'text.joined(separator: " ").split(whereSeparator: \\.isWhitespace).count',
+    "matchingLabels": "return labels.filter { label in hints.contains { label.localizedCaseInsensitiveContains($0) } }",
+    "usedLabels": "all.filter { $0.confidence > labelThreshold }.prefix(maxLabels).map(\\.name)",
+}
+# `analyze` picks the labels the filter gets in the same way.
+ANALYZE = ".filter { $0.confidence > labelThreshold } .prefix(maxLabels) .map(\\.identifier)"
 FORMAT = 1
 CHECK_PERCENT = 30
 
@@ -57,10 +66,15 @@ class Filter:
                 raise ScoreError(f"Can't find {what} in Extraction.swift. Update score_tags.py to match it.")
             return match.group(1)
 
-        body = find(r"static func isCandidate\(_ result: Result\) -> Bool \{(.*?)\n    \}", "isCandidate")
-        if " ".join(body.split()) != RULE:
-            raise ScoreError("isCandidate has changed in Extraction.swift. Update Filter.now and RULE to match it.")
-        hints = re.findall(r'"([^"]+)"', find(r"let hints = \[(.*?)\]", "the label hints"))
+        def body(name):
+            return find(rf"static func {name}\([^\n]*\{{\n(.*?)\n    \}}", name)
+
+        same = {name: " ".join(HINTS.sub("", body(name)).split()) == copied for name, copied in COPIED.items()}
+        same["analyze"] = ANALYZE in " ".join(body("analyze").split())
+        changed = [name for name, unchanged in same.items() if not unchanged]
+        if changed:
+            raise ScoreError(f"{', '.join(changed)} changed in Extraction.swift. Update Filter and COPIED to match.")
+        hints = re.findall(r'"([^"]+)"', find(HINTS.pattern, "the label hints"))
         return cls(int(find(r"minimumWords = (\d+)", "minimumWords")),
                    float(find(r"labelThreshold: Float = ([\d.]+)", "labelThreshold")),
                    int(find(r"maxLabels = (\d+)", "maxLabels")), hints)
@@ -69,7 +83,8 @@ class Filter:
         return sum(len(line.split()) for line in photo["exp"]["words"])
 
     def matches(self, photo):
-        """The hinted labels among those the filter gets."""
+        """The hinted labels among those the filter gets. Exported confidences are rounded to 3 decimals, so one
+        just above the threshold can count in the app and not here; the report says when the answers differ."""
         used = [l["name"] for l in photo["exp"]["labels"] if l["confidence"] > self.threshold][:self.max_labels]
         return [name for name in used if any(hint in name.lower() for hint in self.hints)]
 
@@ -113,15 +128,17 @@ def read_export(path):
 
 def merge(exports):
     """The photos of several (name, export), once each: the newest export's answers win. IDs restart in every export,
-    so a photo is recognised by its day, words and labels."""
+    so a photo is recognised by its day, words and labels, and without labels it's never taken for another."""
+    names = [name for name, _ in exports]
     photos = {}
-    for name, export in sorted(exports, key=lambda e: e[1]["app"]["exportedAt"]):
+    for position, (name, export) in sorted(enumerate(exports), key=lambda e: e[1][1]["app"]["exportedAt"]):
+        # Exports made on one day have the same file name.
+        prefix = "" if len(exports) == 1 else f"{name}/" if names.count(name) == 1 else f"{position + 1}:{name}/"
         for photo in export["photos"]:
             exp = photo["exp"]
-            key = json.dumps([photo["takenOn"], photo["kind"], exp["words"], exp["labels"]]) if exp["labels"] \
-                else f"{name}/{photo['id']}"
-            shown = photo["id"] if len(exports) == 1 else f"{name}/{photo['id']}"
-            photos[key] = {**photo, "id": shown}
+            key = (photo["takenOn"], photo["kind"], json.dumps([exp["words"], exp["labels"]])) if exp["labels"] \
+                else (position, photo["id"])
+            photos[key] = {**photo, "id": prefix + photo["id"]}
     return list(photos.values())
 
 
@@ -215,6 +232,10 @@ def report(photos, filter_, list_photos=False):
               f"Missed, the AI read the photo: {len(finds['missed_ai'])}",
               f"Missed, photo not read or not known: {len(finds['missed_other'])}"]
 
+    reported = [p for p in photos if p["reports"]]
+    if reported:
+        lines += ["", f"Reported from the app, not scored: {len(reported)} photos"]
+
     if list_photos:
         def note(photo):
             text = " ".join(photo["you"]["notes"].split())
@@ -229,6 +250,9 @@ def report(photos, filter_, list_photos=False):
                            ("missed_ai", "Missed by the AI"), ("missed_other", "Missed, not read or not known")):
             lines += ["", title.upper()]
             lines += [f"  {p['id']} {text}{note(p)}" for p, text in finds[key]]
+        lines += ["", "REPORTED FROM THE APP"]
+        for p in reported:
+            lines += [" ".join(["  " + p["id"], r["reason"] + ":", *r["details"].split()]) for r in p["reports"]]
     return "\n".join(lines)
 
 
