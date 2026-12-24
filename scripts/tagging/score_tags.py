@@ -10,8 +10,9 @@ Exports come from Settings > Developer > Photo tagging. They hold someone's own 
 keep --list output (notes, place names) out of commits and pull requests too.
 Only the words, labels and answers in photos.json are read. Nothing is extracted or sent anywhere.
 
-The filter is replayed from the words and labels, with its numbers and label hints read from
-Extraction.swift, so "Filter now" is always the filter in this checkout. Other rules are shown beside it.
+The filter is replayed from the words, labels and faces, with its numbers and label names read from
+PhotoFilter.swift, so "Filter now" is always the filter in this checkout. Other rules are shown beside it.
+Photos read before the filter looked for faces can't be replayed, so they aren't scored, apart from screenshots.
 Trying a new prompt needs the AI itself; this only scores the finds already in the export.
 
 What counts as a photo exp. should read: marked Keep, or not marked but with a place added or a category
@@ -28,17 +29,16 @@ import sys
 import zipfile
 from pathlib import Path
 
-EXTRACTION = Path(__file__).resolve().parents[2] / "Exp/Services/Extraction/Extraction.swift"
+PHOTO_FILTER = Path(__file__).resolve().parents[2] / "Exp/Services/Extraction/PhotoFilter.swift"
 # The Swift that `Filter` copies, by function. If Swift's changes, both have to be changed with it.
-HINTS = re.compile(r"let hints = \[(.*?)\]", re.S)
 COPIED = {
-    "isCandidate": "wordCount(result.text) >= minimumWords || !matchingLabels(result.labels).isEmpty",
+    "pass": "if isScreenshot { return words >= screenshotWords ? .screenshot : nil } guard !hasFace else { return nil } "
+            "let matches = matchingLabels(labels) if !matches.isEmpty { return .labels(matches) } "
+            "return words >= photoWords ? .words : nil",
+    "matchingLabels": "labels.filter { label in (label.confidence >= printedThreshold && printedLabels.contains(label.name)) "
+                      "|| (label.confidence >= placeThreshold && placeHints.contains { label.name.contains($0) }) }.map(\\.name)",
     "wordCount": 'text.joined(separator: " ").split(whereSeparator: \\.isWhitespace).count',
-    "matchingLabels": "return labels.filter { label in hints.contains { label.localizedCaseInsensitiveContains($0) } }",
-    "usedLabels": "all.filter { $0.confidence > labelThreshold }.prefix(maxLabels).map(\\.name)",
 }
-# `analyze` picks the labels the filter gets in the same way.
-ANALYZE = ".filter { $0.confidence > labelThreshold } .prefix(maxLabels) .map(\\.identifier)"
 FORMAT = 1
 CHECK_PERCENT = 30
 
@@ -50,55 +50,61 @@ class ScoreError(Exception):
 # MARK: The filter
 
 class Filter:
-    """VisionAnalyzer's pre-filter."""
+    """PhotoFilter, with its numbers and labels read from the Swift."""
 
-    def __init__(self, minimum_words, threshold, max_labels, hints):
-        self.minimum_words = minimum_words
-        self.threshold = threshold
-        self.max_labels = max_labels
-        self.hints = [h.lower() for h in hints]
-
-    @classmethod
-    def from_swift(cls, text):
+    def __init__(self, swift):
         def find(pattern, what):
-            match = re.search(pattern, text, re.S)
+            match = re.search(pattern, swift, re.S)
             if not match:
-                raise ScoreError(f"Can't find {what} in Extraction.swift. Update score_tags.py to match it.")
+                raise ScoreError(f"Can't find {what} in PhotoFilter.swift. Update score_tags.py to match it.")
             return match.group(1)
 
-        def body(name):
-            return find(rf"static func {name}\([^\n]*\{{\n(.*?)\n    \}}", name)
-
-        same = {name: " ".join(HINTS.sub("", body(name)).split()) == copied for name, copied in COPIED.items()}
-        same["analyze"] = ANALYZE in " ".join(body("analyze").split())
-        changed = [name for name, unchanged in same.items() if not unchanged]
+        changed = [name for name, copied in COPIED.items()
+                   if " ".join(find(rf"static func {name}\([^\n]*\{{\n(.*?)\n    \}}", name).split()) != copied]
         if changed:
-            raise ScoreError(f"{', '.join(changed)} changed in Extraction.swift. Update Filter and COPIED to match.")
-        hints = re.findall(r'"([^"]+)"', find(HINTS.pattern, "the label hints"))
-        return cls(int(find(r"minimumWords = (\d+)", "minimumWords")),
-                   float(find(r"labelThreshold: Float = ([\d.]+)", "labelThreshold")),
-                   int(find(r"maxLabels = (\d+)", "maxLabels")), hints)
+            raise ScoreError(f"{', '.join(changed)} changed in PhotoFilter.swift. Update Filter and COPIED to match.")
+
+        def number(name):
+            return float(find(rf"static let {name}(?:: Float)? = ([\d.]+)\n", name))
+
+        def strings(name):
+            return re.findall(r'"([^"]+)"', find(rf"static let {name} = \[(.*?)\]", name))
+
+        self.screenshot_words, self.photo_words = number("screenshotWords"), number("photoWords")
+        self.printed_threshold, self.place_threshold = number("printedThreshold"), number("placeThreshold")
+        self.printed_labels, self.place_hints = strings("printedLabels"), strings("placeHints")
 
     def words(self, photo):
         return sum(len(line.split()) for line in photo["exp"]["words"])
 
     def matches(self, photo):
-        """The hinted labels among those the filter gets. Exported confidences are rounded to 3 decimals, so one
-        just above the threshold can count in the app and not here; the report says when the answers differ."""
-        used = [l["name"] for l in photo["exp"]["labels"] if l["confidence"] > self.threshold][:self.max_labels]
-        return [name for name in used if any(hint in name.lower() for hint in self.hints)]
+        """The matching labels. Exported confidences are rounded to 3 decimals, so one just under a threshold can
+        count here and not in the app; the report says when the answers differ."""
+        return [l["name"] for l in photo["exp"]["labels"]
+                if (l["confidence"] >= self.printed_threshold and l["name"] in self.printed_labels)
+                or (l["confidence"] >= self.place_threshold and any(hint in l["name"] for hint in self.place_hints))]
 
-    def now(self, photo):
-        return self.words(photo) >= self.minimum_words or bool(self.matches(photo))
+    def now(self, photo, faces_allowed=False):
+        if photo["kind"] == "screenshot":
+            return self.words(photo) >= self.screenshot_words
+        if photo["exp"]["filter"].get("face") and not faces_allowed:
+            return False
+        return bool(self.matches(photo)) or self.words(photo) >= self.photo_words
+
+    def before(self, photo):
+        """The filter until December 24, 2026 (version 1), for comparison."""
+        hints = ["store", "shop", "restaurant", "cafe", "bar", "market", "poster", "sign", "menu", "museum", "gallery",
+                 "boutique", "bakery", "clothing", "furniture", "building", "food"]
+        used = [l["name"] for l in photo["exp"]["labels"] if l["confidence"] > 0.35][:8]
+        return self.words(photo) >= 3 or any(hint in name for name in used for hint in hints)
 
     def rules(self):
         """Name -> rule, the current one first."""
         return {
             "Filter now": self.now,
+            "Filter now, faces allowed": lambda p: self.now(p, faces_allowed=True),
             "Filter now, never without words": lambda p: self.words(p) > 0 and self.now(p),
-            "Any word": lambda p: self.words(p) >= 1,
-            "2 words": lambda p: self.words(p) >= 2,
-            f"{self.minimum_words} words, labels ignored": lambda p: self.words(p) >= self.minimum_words,
+            "Filter before (version 1)": self.before,
         }
 
 
@@ -159,8 +165,9 @@ def should_read(photo):
 
 
 def is_filtered(photo):
-    """Goes through the filter, and the export says what the filter saw."""
-    return photo["kind"] != "shared" and photo["exp"]["filter"] is not None
+    """Goes through the filter, and the export says what the filter needs to know."""
+    seen = photo["exp"]["filter"]
+    return photo["kind"] != "shared" and seen is not None and (photo["kind"] == "screenshot" or seen.get("face") is not None)
 
 
 def score_rule(rule, photos):
@@ -204,9 +211,10 @@ def report(photos, filter_, list_photos=False):
     good = sum(should_read(p) is True for p in scored)
     bad = len(scored) - good
     lines += [f"{len(photos)} photos. For the filter: {good} to read, {bad} to filter out, "
-              f"{len(filtered) - len(scored)} with no answer, {len(photos) - len(filtered)} shared or never checked.", ""]
+              f"{len(filtered) - len(scored)} with no answer, {len(photos) - len(filtered)} shared or not checked.", ""]
 
-    different = [p["id"] for p in filtered if p["exp"]["filter"]["passed"] != filter_.now(p)]
+    different = [p["id"] for p in filtered
+                 if p["exp"]["filter"].get("version") == 2 and p["exp"]["filter"]["passed"] != filter_.now(p)]
     if different:
         lines += [f"Note: the filter in this checkout answers differently from the exporting app on {len(different)}: "
                   + ", ".join(different), ""]
@@ -244,7 +252,8 @@ def report(photos, filter_, list_photos=False):
         skipped, passed = score_rule(filter_.now, scored)
         for title, some in (("Good photos skipped", skipped), ("Bad photos let through", passed)):
             lines += ["", title.upper()]
-            lines += [f"  {p['id']} {p['kind']}, {filter_.words(p)} words, matching labels: "
+            lines += [f"  {p['id']} {p['kind']}, {filter_.words(p)} words, "
+                      f"{'a face, ' if p['exp']['filter'].get('face') else ''}matching labels: "
                       f"{', '.join(filter_.matches(p)) or 'none'}{note(p)}" for p in some]
         for key, title in (("wrong", "Not an experience"), ("category", "Wrong category"), ("missed_filter", "Missed by the filter"),
                            ("missed_ai", "Missed by the AI"), ("missed_other", "Missed, not read or not known")):
@@ -263,7 +272,7 @@ def main(argv=None):
     parser.add_argument("--list", action="store_true")
     args = parser.parse_args(argv)
     try:
-        filter_ = Filter.from_swift(EXTRACTION.read_text(encoding="utf-8"))
+        filter_ = Filter(PHOTO_FILTER.read_text(encoding="utf-8"))
         photos = merge([(Path(p).name, read_export(p)) for p in args.exports])
     except ScoreError as error:
         sys.exit(f"error: {error}")

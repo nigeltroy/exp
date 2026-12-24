@@ -131,6 +131,7 @@ nonisolated struct DuplicateKey: Sendable {
     /// MapKit's place identifier, when the place itself was found on the map by its name.
     var placeID: String?
     var eventDate: Date?
+    var kind = FindKind.place
     /// Distance between the two photos' Vision feature prints, if both have one (0 is the same picture).
     var imageDistance: Float?
 }
@@ -146,6 +147,12 @@ nonisolated enum DuplicateRules {
     static let sameNameMaxDistance: CLLocationDistance = 500
 
     static func isDuplicate(_ new: DuplicateKey, of existing: DuplicateKey) -> Bool {
+        // A film and a restaurant can share a name.
+        guard new.kind == existing.kind else { return false }
+        // Two stalls can both sell "Handmade ceramics": only the same picture shows they're the same goods.
+        if new.kind == .goods {
+            return NameMatch.isSameName(new.name, existing.name) && (new.imageDistance ?? .infinity) <= similarImageDistance
+        }
         // Another date of a recurring event is its own experience, whatever else matches.
         if new.category.isDated, existing.category.isDated, let a = new.eventDate, let b = existing.eventDate,
            !Calendar.current.isDate(a, inSameDayAs: b) {
@@ -198,17 +205,17 @@ enum DuplicateFinder {
     static func existing(matching key: DuplicateKey, featurePrint: Data?, in context: ModelContext) -> Experience? {
         // Only the fields compared are fetched; thumbnails stay on disk.
         var descriptor = FetchDescriptor<Experience>()
-        descriptor.propertiesToFetch = [\.name, \.categoryRaw, \.latitude, \.longitude, \.placeID, \.eventDate, \.featurePrint]
+        descriptor.propertiesToFetch = [\.name, \.categoryRaw, \.latitude, \.longitude, \.placeID, \.eventDate, \.kindRaw, \.featurePrint]
         let saved = (try? context.fetch(descriptor)) ?? []
         // Cheap checks first; the image distance is only worked out for names that are at least loosely alike.
         return saved.first { experience in
             let samePlace = key.placeID != nil && experience.placeID == key.placeID
             guard samePlace || NameMatch.isSameName(key.name, experience.name) else { return false }
             var other = DuplicateKey(name: experience.name, category: experience.category, coordinate: experience.coordinate,
-                                     placeID: experience.placeID, eventDate: experience.eventDate)
+                                     placeID: experience.placeID, eventDate: experience.eventDate, kind: experience.kind)
             var candidate = key
-            // The image only matters when there's no place to compare, so it's worked out only for those.
-            if candidate.coordinate == nil || other.coordinate == nil,
+            // The image only matters for goods and when there's no place to compare, so it's worked out only for those.
+            if candidate.kind == .goods || candidate.coordinate == nil || other.coordinate == nil,
                let distance = ImageFingerprint.distance(featurePrint, experience.featurePrint) {
                 candidate.imageDistance = distance
                 other.imageDistance = distance

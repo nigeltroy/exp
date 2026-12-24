@@ -103,12 +103,14 @@ final class ExperiencePipeline {
     ) async throws -> Outcome {
         guard let cgImage = image.cgImage else { return Outcome() }
         let vision = await VisionAnalyzer.analyze(cgImage)
+        let isScreenshot = source == .screenshot
         #if DEBUG
         let photoKey = assetID ?? sharedImageID
-        let trace = PhotoTraceRecord(stage: .skipped, usesFilter: !skipPrefilter, words: vision.text, labels: vision.allLabels)
-        if let photoKey, !skipPrefilter, !VisionAnalyzer.isCandidate(vision) { onTrace(photoKey, trace) }
+        let trace = PhotoTraceRecord(stage: .skipped, usesFilter: !skipPrefilter, words: vision.text, labels: vision.allLabels,
+                                     hasFace: vision.hasFace, isScreenshot: isScreenshot)
+        if let photoKey, !skipPrefilter, !VisionAnalyzer.isCandidate(vision, isScreenshot: isScreenshot) { onTrace(photoKey, trace) }
         #endif
-        guard skipPrefilter || VisionAnalyzer.isCandidate(vision) else { return Outcome() }
+        guard skipPrefilter || VisionAnalyzer.isCandidate(vision, isScreenshot: isScreenshot) else { return Outcome() }
 
         let jpeg = await Self.encode(image, maxDimension: 1280)
         let input = ExtractionInput(
@@ -149,6 +151,7 @@ final class ExperiencePipeline {
                 thumbnail: thumbnail
             )
             experience.placeID = place?.identifier
+            experience.kind = item.resolvedKind
             experience.featurePrint = featurePrint
             experience.sharedImageID = sharedImageID
             experience.foundBy = provider.rawValue
@@ -177,6 +180,7 @@ final class ExperiencePipeline {
                 sourceURL: url
             )
             experience.placeID = place?.identifier
+            experience.kind = item.resolvedKind
             experience.foundBy = provider.rawValue
             outcome.finds.append(try save(experience, into: context))
         }
@@ -187,7 +191,7 @@ final class ExperiencePipeline {
     /// instead.
     private func save(_ experience: Experience, into context: ModelContext) throws -> Outcome.Find {
         let key = DuplicateKey(name: experience.name, category: experience.category, coordinate: experience.coordinate,
-                               placeID: experience.placeID, eventDate: experience.eventDate)
+                               placeID: experience.placeID, eventDate: experience.eventDate, kind: experience.kind)
         if let existing = DuplicateFinder.existing(matching: key, featurePrint: experience.featurePrint, in: context) {
             let filled = DuplicateFinder.merge(experience, into: existing)
             try context.save()
@@ -252,9 +256,11 @@ nonisolated enum PlaceResolver {
     /// A point of interest only counts if its name carries every word that was read, or is the same name
     /// (`NameMatch.resultMatches`), so a shop MapKit doesn't know isn't pinned to a similar shop nearby.
     /// Only a place found by the experience's own name keeps MapKit's identifier; a venue found by address
-    /// doesn't, so two events there stay apart.
+    /// doesn't, so two events there stay apart. A film or show isn't a place, so it's never searched and can't be
+    /// pinned to a café with its title. Goods named by what they are ("Handmade ceramics") are only placed by address.
     static func resolve(_ extracted: ExtractedExperience, near location: CLLocation?, home: CLLocation? = nil) async -> Place? {
-        let name = extracted.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard extracted.resolvedKind != .watch else { return nil }
+        let name = extracted.resolvedKind == .goods ? "" : extracted.name.trimmingCharacters(in: .whitespacesAndNewlines)
         let address = extracted.address.trimmingCharacters(in: .whitespacesAndNewlines)
         let query = [name, address].filter { !$0.isEmpty }.joined(separator: ", ")
         guard !query.isEmpty else { return nil }

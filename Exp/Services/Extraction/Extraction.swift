@@ -40,6 +40,10 @@ nonisolated struct ExtractedExperience: Codable, Sendable, Equatable {
     var openingHours: String
     /// ISO 8601 ("2026-12-20" or "2026-12-20T18:00"), empty if not dated.
     var eventDate: String
+    /// `FindKind.rawValue`. Nil in replies kept from before this was asked.
+    var kind: String?
+
+    var resolvedKind: FindKind { kind.flatMap(FindKind.init(rawValue:)) ?? .place }
 
     var resolvedCategory: ExperienceCategory {
         ExperienceCategory(stored: category)
@@ -86,7 +90,8 @@ nonisolated struct ExtractedExperience: Codable, Sendable, Equatable {
     /// The same find listed twice: same name, same date and same address (blank counts as the same only as blank).
     func isRepeat(of other: ExtractedExperience) -> Bool {
         func clean(_ text: String?) -> String { NameMatch.normalized(text ?? "") }
-        return NameMatch.isSameName(name, other.name)
+        return resolvedKind == other.resolvedKind
+            && NameMatch.isSameName(name, other.name)
             && clean(eventDate) == clean(other.eventDate)
             && clean(address) == clean(other.address)
     }
@@ -117,16 +122,31 @@ nonisolated enum ExtractionError: Error {
 nonisolated enum ExtractionPrompt {
     static let instructions = """
     You read photos, screenshots and shared posts for exp., an app that collects things a person meant to try: \
-    shops, brands, restaurants, cafés, markets, exhibitions, events and other places to visit.
+    shops, brands, restaurants, cafés, markets, exhibitions, events, other places to visit, and films or shows to watch.
     List each specific experience the input shows, up to \(ExtractedExperience.maxPerPhoto), most prominent first. \
     A storefront is usually one; a screenshot of a list ("10 best bakeries") or a poster for several events can show \
-    more. Ordinary photos of people, pets, documents, receipts or scenery without a named place are not experiences: \
-    return an empty list for those.
+    more.
+    List what the person seems to have kept for later: a named place, shop, brand or event; a dish at a named place; \
+    an article about somewhere to go; a product page from a named shop or brand; goods, maker names or displays \
+    photographed at a shop or market; a film, show or anime to watch, even with no place or date.
+    Return an empty list for:
+    - ordinary photos of people, pets, scenery or things at home, their own meal, or a concert they were at
+    - a menu, price list or product with no shop, brand or maker name, unless the photo clearly shows the shop or its \
+    goods on display
+    - a list or library of films or shows that doesn't single one out
+    - practical text: Wi-Fi, parking rates, tickets, boarding passes, receipts, claims, rides, food orders, inboxes, \
+    messages, weather, app settings
+    - screenshots of exp. itself: its map, or its list of saved experiences
     For each, give its proper name, a 2 to 4 word summary of what it is or sells (for example \
     "Furniture store" or "T-shirt brand"), a category, and any address, opening hours or event date that is visible \
     for that one.
     Look at the photo itself as well as any text read from it: a storefront, sign, logo, menu or poster can name \
     the place even when little text was read.
+    Kind is place for anything with a name of its own: a place, shop, brand, maker or event. The other two are:
+    - watch: a film, show or anime to watch. The name is its title, the summary "Film to watch" or "Show to watch", and \
+    the category other. A screening at a named cinema is an event, so its kind is place.
+    - goods: goods on display at a shop or market with no shop or maker name in view. Name them by what they are, such \
+    as "Handmade ceramics". The category is market at a market, otherwise the kind of shop.
     Use an empty string for anything you can't see. Never invent details.
     Category must be one of: \(ExtractedExperience.categories.joined(separator: ", ")). Pick the broad kind of place, \
     not the dish or product: a dessert spot is restaurant or cafe, a ring brand is jewelry.
@@ -155,9 +175,10 @@ nonisolated enum ExtractionPrompt {
                 "category": ["type": "string", "enum": ExtractedExperience.categories],
                 "address": string,
                 "openingHours": string,
-                "eventDate": string
+                "eventDate": string,
+                "kind": ["type": "string", "enum": FindKind.allCases.map(\.rawValue)]
             ],
-            "required": ["isExperience", "name", "summary", "category", "address", "openingHours", "eventDate"],
+            "required": ["isExperience", "name", "summary", "category", "address", "openingHours", "eventDate", "kind"],
             "additionalProperties": false
         ]
         return [
@@ -169,22 +190,23 @@ nonisolated enum ExtractionPrompt {
     }
 }
 
-/// On-device Vision pass: text recognition and scene labels. Runs off the main actor.
+/// On-device Vision pass: text recognition, scene labels and faces. Runs off the main actor.
 nonisolated enum VisionAnalyzer {
     struct Result: Sendable {
         var text: [String]
-        var labels: [String]
-        #if DEBUG
-        /// Every label at 0.1 or above, for photo tagging.
+        /// Every label at `lowestConfidence` or above, most confident first.
         var allLabels: [SceneLabel] = []
-        #endif
+        var hasFace = false
+
+        /// The labels the extractor gets.
+        var labels: [String] { usedLabels(allLabels) }
     }
 
-    /// Labels above this go to the filter and the extractor.
+    /// Low enough for `PhotoFilter`'s thresholds and for photo tagging.
+    static let lowestConfidence: Float = 0.1
+    /// Labels above this go to the extractor.
     static let labelThreshold: Float = 0.35
     static let maxLabels = 8
-    /// Photos with at least this many words pass the filter.
-    static let minimumWords = 3
 
     @concurrent
     static func analyze(_ image: CGImage) async -> Result {
@@ -194,41 +216,24 @@ nonisolated enum VisionAnalyzer {
         let text = (try? await textRequest.perform(on: image))?
             .compactMap { $0.topCandidates(1).first?.string } ?? []
 
-        let observations = (try? await ClassifyImageRequest().perform(on: image)) ?? []
-        let labels = observations
-            .filter { $0.confidence > labelThreshold }
-            .prefix(maxLabels)
-            .map(\.identifier)
+        let labels = ((try? await ClassifyImageRequest().perform(on: image)) ?? [])
+            .filter { $0.confidence >= lowestConfidence }
+            .map { SceneLabel(name: $0.identifier, confidence: $0.confidence) }
 
-        #if DEBUG
-        let all = observations.filter { $0.confidence >= 0.1 }.map { SceneLabel(name: $0.identifier, confidence: $0.confidence) }
-        return Result(text: text, labels: Array(labels), allLabels: all)
-        #else
-        return Result(text: text, labels: Array(labels))
-        #endif
+        // If it can't look for faces, the photo isn't held back for one.
+        let faces = (try? await DetectFaceRectanglesRequest().perform(on: image)) ?? []
+        return Result(text: text, allLabels: labels, hasFace: !faces.isEmpty)
     }
 
-    #if DEBUG
-    /// The labels the filter and the extractor get, out of all of them.
+    /// The labels the extractor gets, out of all of them.
     static func usedLabels(_ all: [SceneLabel]) -> [String] {
         all.filter { $0.confidence > labelThreshold }.prefix(maxLabels).map(\.name)
     }
-    #endif
 
-    /// Cheap pre-filter so the language model only sees photos that might be an experience.
-    static func isCandidate(_ result: Result) -> Bool {
-        wordCount(result.text) >= minimumWords || !matchingLabels(result.labels).isEmpty
-    }
-
-    static func wordCount(_ text: [String]) -> Int {
-        text.joined(separator: " ").split(whereSeparator: \.isWhitespace).count
-    }
-
-    /// The labels that look like somewhere to go.
-    static func matchingLabels(_ labels: [String]) -> [String] {
-        let hints = ["store", "shop", "storefront", "restaurant", "cafe", "bar", "market", "poster", "sign",
-                     "menu", "museum", "gallery", "boutique", "bakery", "clothing", "furniture", "building", "food"]
-        return labels.filter { label in hints.contains { label.localizedCaseInsensitiveContains($0) } }
+    /// Whether the AI should read this photo.
+    static func isCandidate(_ result: Result, isScreenshot: Bool) -> Bool {
+        PhotoFilter.pass(words: PhotoFilter.wordCount(result.text), labels: result.allLabels,
+                         hasFace: result.hasFace, isScreenshot: isScreenshot) != nil
     }
 }
 

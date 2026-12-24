@@ -297,3 +297,10 @@ model, screen or string of it. Tags never change how exp. scans.
   zips the folder. Photos count as shared only when the share sheet says it finished.
 - Shared pictures are only kept as a 360 px copy, so that's what the export has for them.
 - The switch is kept by `PhotoTagging`, not `Preferences`: `@Observable` doesn't track a property inside `#if DEBUG`.
+
+### Photo filter from a tagged batch (Dec 24)
+- `PhotoFilter` decides which library photos the AI reads. A screenshot passes with 3 words. Any other photo passes only with no face in it, and then on a label for printed matter (0.30), a label for a shop or venue (0.15), or 5 words. `furniture`, `clothing`, `food`, `sign` and `building` are no longer reasons to pass. Shared pictures still skip the filter.
+- Printed matter and shopfronts pass with no words at all: Vision reads nothing from some article pages and signs.
+- Tuned and scored on the same batch, with few pictures worth keeping, so check it on new photos with `scripts/tagging/score_tags.py`. A poster with a face on it, photographed rather than screenshotted, is skipped; the script's "faces allowed" row shows what that costs.
+- The extraction instructions say what to keep and skip. `FindKind` says what a find's name is. `watch` is a film, show or anime: saved under Other, never looked up on the map, never merged with a place of the same name. `goods` are things on display with no shop or maker name, named by what they are: never looked up by that name, and merged only when the pictures match.
+- Photos already read aren't read again by themselves: Settings › Rescan photos does that. Photo tagging keeps what the old filter saw for photos it judged (version 1 in the export), with no face check, so those need a rescan before `score_tags.py` can score them.

@@ -207,7 +207,9 @@ final class AppModel {
     func placeExperiencesWithoutLocation() async {
         guard let home = preferences.homeLocation?.location else { return }
         let context = container.mainContext
-        let unplaced = (try? context.fetch(FetchDescriptor<Experience>(predicate: #Predicate<Experience> { $0.latitude == nil }))) ?? []
+        // A film has no place, and goods with no name can't be searched for.
+        let named = FindKind.place.rawValue
+        let unplaced = (try? context.fetch(FetchDescriptor<Experience>(predicate: #Predicate<Experience> { $0.latitude == nil && $0.kindRaw == named }))) ?? []
         for experience in unplaced {
             let query = ExtractedExperience(isExperience: true, name: experience.name, summary: experience.summary,
                                             category: experience.categoryRaw, address: experience.address ?? "",

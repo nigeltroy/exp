@@ -37,6 +37,8 @@ final class Experience {
     /// Vision feature print of the source picture (archived `VNFeaturePrintObservation`), to spot the same
     /// picture or sign found twice.
     @Attribute(.externalStorage) var featurePrint: Data?
+    /// `FindKind.rawValue`.
+    var kindRaw: String = "place"
     var createdAt: Date
     var isDone: Bool
     var doneAt: Date?
@@ -74,6 +76,11 @@ final class Experience {
     var category: ExperienceCategory {
         get { ExperienceCategory(stored: categoryRaw) }
         set { categoryRaw = newValue.rawValue }
+    }
+
+    var kind: FindKind {
+        get { FindKind(rawValue: kindRaw) ?? .place }
+        set { kindRaw = newValue.rawValue }
     }
 
     var source: ExperienceSource {
@@ -195,6 +202,16 @@ nonisolated enum ExperienceSource: String, Codable, Sendable {
         case .shared: "saved"
         }
     }
+}
+
+/// What a find's name says, which decides whether it can be looked up on the map or matched with another find.
+nonisolated enum FindKind: String, Codable, CaseIterable, Sendable {
+    /// The name of a place, shop, brand, maker or event.
+    case place
+    /// The title of a film, show or anime to watch. It has no place.
+    case watch
+    /// Goods seen at a shop or market with no name in view: a description, not a name.
+    case goods
 }
 
 /// Broad kinds of experience, shown as "What it is". Kept general on purpose (Restaurant, not

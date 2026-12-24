@@ -353,8 +353,11 @@ final class PhotoTagging {
         let vision = await analyze(image)
         // Reset, or a scan that read it meanwhile, wins.
         guard !Task.isCancelled, isOn, finished.contains(key), !traced.contains(key) else { return }
-        let stage = TagRules.rebuiltStage(hasExperiences: withExperiences.contains(key), passesFilter: VisionAnalyzer.isCandidate(vision))
-        save(PhotoTraceRecord(stage: stage, words: vision.text, labels: vision.allLabels), for: key)
+        let isScreenshot = info(for: key).kind == .screenshot
+        let stage = TagRules.rebuiltStage(hasExperiences: withExperiences.contains(key),
+                                          passesFilter: VisionAnalyzer.isCandidate(vision, isScreenshot: isScreenshot))
+        save(PhotoTraceRecord(stage: stage, words: vision.text, labels: vision.allLabels, hasFace: vision.hasFace,
+                              isScreenshot: isScreenshot), for: key)
     }
 
     // MARK: Reset
@@ -393,13 +396,13 @@ extension PhotoTagging {
         let wood = [SceneLabel(name: "wood_processed", confidence: 0.7), SceneLabel(name: "plant", confidence: 0.5),
                     SceneLabel(name: "outdoor", confidence: 0.4), SceneLabel(name: "sign", confidence: 0.2)]
         let traces = [
-            PhotoTraceRecord(stage: .found, words: ["HOLLOW OAK", "FURNITURE", "Mon–Sat 10–7", "KILN"], labels: shop,
+            PhotoTraceRecord(stage: .found, words: ["HOLLOW OAK", "FURNITURE", "Mon–Sat 10–7", "KILN"], labels: shop, hasFace: false,
                              provider: AIProvider.apple.rawValue, modelOutput: #"{"experiences":[]}"#),
-            PhotoTraceRecord(stage: .skipped, words: ["Marrow", "Kitch"], labels: wood),
+            PhotoTraceRecord(stage: .skipped, words: ["Marrow", "Kitch"], labels: wood, hasFace: false),
             PhotoTraceRecord(stage: .nothingFound, words: ["TOTAL 23.40", "CARD", "THANK YOU", "TABLE 4"],
-                             labels: [SceneLabel(name: "receipt", confidence: 0.9), SceneLabel(name: "document", confidence: 0.7)],
+                             labels: [SceneLabel(name: "receipt", confidence: 0.9), SceneLabel(name: "document", confidence: 0.7)], hasFace: false,
                              provider: AIProvider.apple.rawValue, modelOutput: #"{"experiences":[]}"#),
-            PhotoTraceRecord(stage: .skipped, labels: [SceneLabel(name: "dog", confidence: 0.9)])
+            PhotoTraceRecord(stage: .skipped, labels: [SceneLabel(name: "dog", confidence: 0.9)], hasFace: false)
         ]
         for index in 0..<assets.count {
             let key = assets.object(at: index).localIdentifier

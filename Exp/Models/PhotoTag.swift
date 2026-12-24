@@ -140,12 +140,6 @@ final class PhotoTag {
     }
 }
 
-/// One of Vision's scene labels.
-nonisolated struct SceneLabel: Codable, Equatable, Sendable {
-    var name: String
-    var confidence: Float
-}
-
 /// What exp. did with one photo, as a value. `PhotoTrace` stores it.
 nonisolated struct PhotoTraceRecord: Codable, Equatable, Sendable {
     var stage: PhotoStage
@@ -154,6 +148,9 @@ nonisolated struct PhotoTraceRecord: Codable, Equatable, Sendable {
     var words: [String] = []
     /// Every label at 0.1 or above, most confident first.
     var labels: [SceneLabel] = []
+    /// Nil in traces kept from before the filter looked for faces.
+    var hasFace: Bool?
+    var isScreenshot: Bool?
     /// `AIProvider.rawValue`; nil when the AI never saw it, or for photos read before the mode was on.
     var provider: String?
     /// The model's reply as it came.
