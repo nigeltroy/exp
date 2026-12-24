@@ -37,6 +37,8 @@ final class Experience {
     /// Vision feature print of the source picture (archived `VNFeaturePrintObservation`), to spot the same
     /// picture or sign found twice.
     @Attribute(.externalStorage) var featurePrint: Data?
+    /// A film, show or anime to watch: it has no place, so it's never put on the map.
+    var isToWatch: Bool = false
     var createdAt: Date
     var isDone: Bool
     var doneAt: Date?

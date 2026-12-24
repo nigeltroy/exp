@@ -1,5 +1,6 @@
 import io
 import json
+import re
 import tempfile
 import unittest
 import zipfile
@@ -8,15 +9,17 @@ from pathlib import Path
 
 import score_tags as s
 
-FILTER = s.Filter.from_swift(s.EXTRACTION.read_text(encoding="utf-8"))
+SWIFT = s.PHOTO_FILTER.read_text(encoding="utf-8")
+FILTER = s.Filter(SWIFT)
 
 
 def photo(id="0001", words=(), labels=(), verdict=None, experiences=(), found=(), stage="skipped", kind="photo",
-          passed=False, day="2026-03-14", notes=""):
+          passed=False, day="2026-03-14", notes="", face=False):
     """One photo as TagExportFile encodes it."""
     return {
         "id": id, "image": f"images/{id}.jpg", "takenOn": day, "kind": kind, "location": None,
-        "exp": {"stage": stage, "filter": None if passed is None else {"passed": passed, "reason": ""}, "words": list(words),
+        "exp": {"stage": stage, "filter": None if passed is None else {
+            "passed": passed, "reason": "", "version": 1 if face is None else 2, "face": face}, "words": list(words),
                 "labels": [{"name": n, "confidence": c} for n, c in labels], "provider": None, "modelOutput": None,
                 "found": [{"name": n, "summary": "", "category": "shop", "address": "", "openingHours": "", "eventDate": ""}
                           for n in found]},
@@ -35,48 +38,47 @@ def export(*photos, at="2026-12-22T17:05:00Z"):
 
 
 class FilterTests(unittest.TestCase):
-    def test_reads_the_numbers_from_swift(self):
-        self.assertGreater(FILTER.minimum_words, 0)
-        self.assertTrue(0 < FILTER.threshold < 1)
-        self.assertGreater(FILTER.max_labels, 0)
-        self.assertIn("storefront", FILTER.hints)
+    """The same cases as PhotoFilterTests.swift."""
 
-    def test_matches_the_cases_in_PhotoTaggingTests(self):
-        self.assertTrue(FILTER.now(photo(words=["one two", "three"])))
-        self.assertFalse(FILTER.now(photo(words=["one two"], labels=[("dog", 0.9)])))
-        self.assertTrue(FILTER.now(photo(labels=[("dog", 0.9), ("storefront", 0.8)])))
+    def test_screenshots(self):
+        self.assertTrue(FILTER.now(photo(words=["one two", "three"], kind="screenshot", face=True)))
+        self.assertFalse(FILTER.now(photo(words=["one two"], labels=[("poster", 0.9)], kind="screenshot")))
 
-    def test_uses_only_the_first_labels_above_the_threshold(self):
-        weak = photo(labels=[("storefront", FILTER.threshold)])
-        self.assertFalse(FILTER.now(weak))
-        late = photo(labels=[("dog", 0.9)] * FILTER.max_labels + [("storefront", 0.8)])
-        self.assertFalse(FILTER.now(late))
+    def test_photos(self):
+        self.assertTrue(FILTER.now(photo(words=["one two three four five"])))
+        self.assertFalse(FILTER.now(photo(words=["one two three four"])))
+        self.assertFalse(FILTER.now(photo(words=["one two three four five"], labels=[("storefront", 0.9)], face=True)))
+
+    def test_labels(self):
+        for label, confidence, passes in (("magazine", 0.3, True), ("magazine", 0.29, False), ("bookshelf", 0.9, False),
+                                          ("storefront", 0.15, True), ("storefront", 0.14, False), ("supermarket", 0.2, True),
+                                          ("furniture", 0.9, False)):
+            with self.subTest(label=label, confidence=confidence):
+                self.assertIs(FILTER.now(photo(labels=[("street", 0.95), (label, confidence)])), passes)
 
     def test_any_changed_part_of_the_filter_is_an_error(self):
-        swift = s.EXTRACTION.read_text(encoding="utf-8")
-        for name, old, new in (
-            ("isCandidate", "|| !matchingLabels", "&& !matchingLabels"),
-            ("wordCount", ".split(whereSeparator: \\.isWhitespace).count", ".count"),
-            ("matchingLabels", "label.localizedCaseInsensitiveContains($0)", "label == $0"),
-            ("usedLabels", "all.filter { $0.confidence > labelThreshold }", "all.filter { $0.confidence >= 0.2 }"),
-            ("analyze", "            .filter { $0.confidence > labelThreshold }", "            .filter { $0.confidence >= 0.2 }"),
-        ):
+        for name, old, new in (("pass", "guard !hasFace else { return nil }", ""),
+                               ("matchingLabels", "printedLabels.contains(label.name)", "true"),
+                               ("wordCount", ".split(whereSeparator: \\.isWhitespace).count", ".count")):
             with self.subTest(name):
-                self.assertEqual(swift.count(old), 1)
+                self.assertEqual(SWIFT.count(old), 1)
                 with self.assertRaisesRegex(s.ScoreError, f"^{name} changed"):
-                    s.Filter.from_swift(swift.replace(old, new))
+                    s.Filter(SWIFT.replace(old, new))
 
-    def test_new_numbers_and_hints_are_picked_up(self):
-        swift = s.EXTRACTION.read_text(encoding="utf-8")
-        changed = s.Filter.from_swift(swift.replace("minimumWords = 3", "minimumWords = 7").replace('"menu"', '"menu", "neon"'))
-        self.assertEqual(changed.minimum_words, 7)
-        self.assertIn("neon", changed.hints)
+    def test_new_numbers_and_labels_are_picked_up(self):
+        changed = s.Filter(re.sub(r"photoWords = \d+", "photoWords = 77", SWIFT).replace('"storefront"', '"storefront", "neon"'))
+        self.assertEqual(changed.photo_words, 77)
+        self.assertIn("neon", changed.place_hints)
 
-    def test_never_without_words(self):
-        rule = FILTER.rules()["Filter now, never without words"]
-        self.assertFalse(rule(photo(labels=[("food", 0.9)])))
-        self.assertTrue(rule(photo(words=["Marrow"], labels=[("storefront", 0.9)])))
-        self.assertFalse(rule(photo(words=["Marrow"])))
+    def test_other_rules(self):
+        rules = FILTER.rules()
+        wordless = photo(labels=[("storefront", 0.9)])
+        self.assertTrue(FILTER.now(wordless))
+        self.assertFalse(rules["Filter now, never without words"](wordless))
+        face = photo(labels=[("poster", 0.9)], face=True)
+        self.assertFalse(FILTER.now(face))
+        self.assertTrue(rules["Filter now, faces allowed"](face))
+        self.assertTrue(rules["Filter before (version 1)"](photo(labels=[("furniture", 0.9)])))
 
 
 class ScoreTests(unittest.TestCase):
@@ -88,8 +90,8 @@ class ScoreTests(unittest.TestCase):
         self.assertIsNone(s.should_read(photo()))
 
     def test_filter_mistakes(self):
-        photos = [photo("1", words=["Marrow"], verdict="keep"), photo("2", words=["a b c"], verdict="keep"),
-                  photo("3", words=["TOTAL 23.40 CARD"], verdict="filterOut"), photo("4", verdict="filterOut"), photo("5")]
+        photos = [photo("1", words=["Marrow"], verdict="keep"), photo("2", words=["a b c d e"], verdict="keep"),
+                  photo("3", words=["TOTAL 23.40 CARD THANK YOU"], verdict="filterOut"), photo("4", verdict="filterOut"), photo("5")]
         skipped, passed = s.score_rule(FILTER.now, photos)
         self.assertEqual([p["id"] for p in skipped], ["1"])
         self.assertEqual([p["id"] for p in passed], ["3"])
@@ -110,7 +112,13 @@ class ScoreTests(unittest.TestCase):
 
     def test_shared_and_unchecked_photos_stay_out_of_the_filter_score(self):
         text = s.report([photo(kind="shared", verdict="keep", passed=True), photo(passed=None, stage=None, verdict="keep")], FILTER)
-        self.assertIn("0 to read, 0 to filter out, 0 with no answer, 2 shared or never checked", text)
+        self.assertIn("0 to read, 0 to filter out, 0 with no answer, 2 shared or not checked", text)
+
+    def test_photos_never_checked_for_faces_are_not_scored(self):
+        old = [photo("1", face=None, verdict="keep", passed=True), photo("2", face=None, verdict="keep", kind="screenshot", passed=True)]
+        text = s.report(old, FILTER)
+        self.assertIn("1 to read, 0 to filter out, 0 with no answer, 1 shared or not checked", text)
+        self.assertNotIn("answers differently", text)
 
     def test_says_when_the_app_answered_differently(self):
         self.assertIn("answers differently", s.report([photo("0007", passed=True)], FILTER))

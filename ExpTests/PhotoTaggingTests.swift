@@ -58,19 +58,42 @@ struct TagRulesTests {
     }
 
     @Test func reasons() {
-        let found = PhotoTraceRecord(stage: .found, words: ["Hollow Oak", "Furniture"], labels: shopLabels)
-        #expect(TagRules.reason(stage: .found, trace: found, failure: nil) == "Passed the filter on 3 words. Also saw: storefront.")
-        let onLabel = PhotoTraceRecord(stage: .found, words: ["Oak"], labels: shopLabels)
-        #expect(TagRules.reason(stage: .found, trace: onLabel, failure: nil) == "Passed the filter on: storefront.")
-        let nothing = PhotoTraceRecord(stage: .nothingFound, words: ["one two three four"])
-        #expect(TagRules.reason(stage: .nothingFound, trace: nothing, failure: nil)
-            == "Passed the filter on 4 words. The AI found no experience in it.")
-        let skipped = "nothing that looks like a shop, sign or menu. The AI never saw it."
-        #expect(TagRules.reason(stage: .skipped, trace: .init(stage: .skipped, words: ["Marrow", "Kitch"]), failure: nil) == "Only 2 words, and " + skipped)
-        #expect(TagRules.reason(stage: .skipped, trace: .init(stage: .skipped, words: ["Marrow"]), failure: nil) == "Only 1 word, and " + skipped)
-        #expect(TagRules.reason(stage: .skipped, trace: .init(stage: .skipped), failure: nil) == "No words, and " + skipped)
+        func trace(_ stage: PhotoStage, _ words: [String] = [], labels: [SceneLabel] = [], face: Bool? = false, screenshot: Bool = false) -> PhotoTraceRecord {
+            PhotoTraceRecord(stage: stage, words: words, labels: labels, hasFace: face, isScreenshot: screenshot)
+        }
+        func reason(_ trace: PhotoTraceRecord, stage: PhotoStage? = nil) -> String {
+            TagRules.reason(stage: stage ?? trace.stage, trace: trace, failure: nil)
+        }
+        #expect(reason(trace(.found, ["Oak"], labels: shopLabels)) == "Passed the filter on: storefront.")
+        #expect(reason(trace(.found, ["one two three four five"])) == "Passed the filter on 5 words.")
+        #expect(reason(trace(.nothingFound, ["one two three"], face: true, screenshot: true))
+            == "Passed the filter as a screenshot with 3 words. The AI found no experience in it.")
+        #expect(reason(trace(.skipped, ["Marrow", "Kitch"], screenshot: true)) == "A screenshot with only 2 words. The AI never saw it.")
+        #expect(reason(trace(.skipped, screenshot: true)) == "A screenshot with no words. The AI never saw it.")
+        #expect(reason(trace(.skipped, ["one two three four five"], face: true)) == "There’s a face in it. The AI never saw it.")
+        let skipped = "nothing that looks like a shop, venue or printed page. The AI never saw it."
+        #expect(reason(trace(.skipped, ["Marrow", "Kitch"])) == "Only 2 words, and " + skipped)
+        #expect(reason(trace(.skipped, ["Marrow"])) == "Only 1 word, and " + skipped)
+        #expect(reason(trace(.skipped)) == "No words, and " + skipped)
+        #expect(reason(trace(.skipped), stage: .found) == "Found earlier. The filter would skip it now.")
+        #expect(reason(trace(.found, ["Oak"])) == "Found earlier. The filter would skip it now.", "Worked out again since")
+        let many = ["magazine", "document", "book", "poster"].map { SceneLabel(name: $0, confidence: 0.9) }
+        #expect(reason(trace(.found, ["one two three four five"], labels: many)) == "Passed the filter on: magazine, document, book.")
         #expect(TagRules.reason(stage: .failed, trace: nil, failure: "Claude didn’t answer") == "Claude didn’t answer.")
         #expect(TagRules.title(stage: .found, found: 3) == "Read, and 3 found")
+    }
+
+    /// Traces already on the phone, kept by the filter before this one, still open and don't claim today's rules.
+    @Test func tracesFromTheEarlierFilter() throws {
+        let json = #"{"stage":"skipped","usesFilter":true,"words":["a b c d e f"],"labels":[],"found":[]}"#
+        var trace = try JSONDecoder().decode(PhotoTraceRecord.self, from: Data(json.utf8))
+        #expect(trace.hasFace == nil)
+        #expect(TagRules.reason(stage: .skipped, trace: trace, failure: nil) == "An earlier version of the filter skipped it. The AI never saw it.")
+        #expect(!TagRules.passedFilter(trace))
+        trace.stage = .found
+        #expect(TagRules.reason(stage: .found, trace: trace, failure: nil) == "Passed an earlier version of the filter.")
+        #expect(TagRules.passedFilter(trace) && TagRules.filterReason(trace) == "read by an earlier version of the filter")
+        #expect(TagRules.filterVersion(trace) == 1)
     }
 
     @Test func titlesSayTheYearOnlyWhenItIsAnother() throws {
@@ -93,14 +116,6 @@ struct TagRulesTests {
             == ["window display", "coffee"])
         let many = (1...10).map { SceneLabel(name: "label\($0)", confidence: 0.2) }
         #expect(TagRules.suggestions(labels: many, recent: [], record: record).count == 6)
-    }
-
-    /// The filter itself must behave as it did before its parts were named.
-    @Test func filterIsUnchanged() {
-        #expect(VisionAnalyzer.isCandidate(.init(text: ["one two", "three"], labels: [])))
-        #expect(!VisionAnalyzer.isCandidate(.init(text: ["one two"], labels: ["dog"])))
-        #expect(VisionAnalyzer.isCandidate(.init(text: [], labels: ["dog", "storefront"])))
-        #expect(VisionAnalyzer.usedLabels(shopLabels) == ["storefront", "street"])
     }
 
     @Test func gridPositions() {
@@ -213,7 +228,7 @@ struct PhotoTaggingTests {
         tagging.loadImage = { $0 == "offline" ? nil : Self.image() }
         tagging.analyze = { _ in
             analyzed += 1
-            return .init(text: analyzed == 1 ? ["one two three"] : [], labels: [], allLabels: [SceneLabel(name: "dog", confidence: 0.2)])
+            return .init(text: analyzed == 1 ? ["one two three four five"] : [], allLabels: [SceneLabel(name: "dog", confidence: 0.2)])
         }
         tagging.rebuildTraces(for: ["sign", "dog", "found", "offline", "never read"])
         #expect(tagging.progress == .init(done: 0, total: 4))
@@ -290,7 +305,8 @@ struct PhotoTaggingTests {
         context.insert(ExperienceReport(experienceID: kiln.id, photoLocalIdentifier: "REPORTED-ID", reason: .category,
                                         details: "A café", provider: "apple", removed: false))
         try context.save()
-        tagging.note(PhotoTraceRecord(stage: .skipped, words: ["Marrow", "Kitch"], labels: [SceneLabel(name: "wood", confidence: 0.62)]), for: "skipped")
+        tagging.note(PhotoTraceRecord(stage: .skipped, words: ["Marrow", "Kitch"], labels: [SceneLabel(name: "wood", confidence: 0.62)],
+                                      hasFace: false), for: "skipped")
         tagging.edit("skipped") {
             $0.verdict = .keep
             $0.missed = [MissedExperience(name: "Marrow Kitchen", category: .restaurant), MissedExperience(name: "No idea")]
@@ -312,6 +328,7 @@ struct PhotoTaggingTests {
         #expect(you(skipped)["tagsRemoved"] as? [String] == ["wood"])
         let filter = try #require(exp(skipped)["filter"] as? [String: Any])
         #expect(filter["passed"] as? Bool == false && filter["reason"] as? String == "2 words, no matching label")
+        #expect(filter["version"] as? Int == 2 && filter["face"] as? Bool == false)
         #expect(exp(skipped)["modelOutput"] is NSNull && skipped["image"] is NSNull && skipped["location"] is NSNull)
         let missed = try #require(you(skipped)["experiences"] as? [[String: Any]])
         #expect(missed.map { $0["status"] as? String } == ["missed", "missed"])

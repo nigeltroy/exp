@@ -44,7 +44,7 @@ nonisolated enum TagRules {
 
     // MARK: What exp. did
 
-    static func wordCount(_ words: [String]) -> Int { VisionAnalyzer.wordCount(words) }
+    static func wordCount(_ words: [String]) -> Int { PhotoFilter.wordCount(words) }
 
     static func title(stage: PhotoStage, found: Int) -> String {
         switch stage {
@@ -71,21 +71,31 @@ nonisolated enum TagRules {
         guard let trace else { return "" }
         let count = wordCount(trace.words)
         let words = "\(count) \(count == 1 ? "word" : "words")"
-        let matches = VisionAnalyzer.matchingLabels(expTags(trace.labels)).map(PhotoTagRecord.cleanTag)
-        let list = matches.joined(separator: ", ")
 
+        // Its experiences are from an earlier read.
+        if stage == .found, trace.stage == .skipped { return "Found earlier. The filter would skip it now." }
         if stage == .skipped {
+            let unseen = " The AI never saw it."
+            guard let hasFace = trace.hasFace else { return "An earlier version of the filter skipped it." + unseen }
+            if trace.isScreenshot == true { return "A screenshot with \(count == 0 ? "no words" : "only \(words)")." + unseen }
+            if hasFace { return "There’s a face in it." + unseen }
             return (count == 0 ? "No words" : "Only \(words)")
-                + ", and nothing that looks like a shop, sign or menu. The AI never saw it."
+                + ", and nothing that looks like a shop, venue or printed page." + unseen
         }
         var text: String
         if !trace.usesFilter {
             text = "Shared with exp., so it wasn’t filtered."
-        } else if count >= VisionAnalyzer.minimumWords {
-            text = "Passed the filter on \(words)."
-            if stage == .found, !matches.isEmpty { text += " Also saw: \(list)." }
+        } else if trace.hasFace == nil {
+            text = "Passed an earlier version of the filter."
         } else {
-            text = "Passed the filter on: \(list)."
+            switch pass(trace) {
+            case .screenshot: text = "Passed the filter as a screenshot with \(words)."
+            case .labels(let labels):
+                text = "Passed the filter on: \(labels.prefix(3).map(PhotoTagRecord.cleanTag).joined(separator: ", "))."
+            case .words: text = "Passed the filter on \(words)."
+            // Read before, and worked out again since by a filter that would skip it.
+            case nil: return "Found earlier. The filter would skip it now."
+            }
         }
         if stage == .nothingFound { text += " The AI found no experience in it." }
         return text
@@ -94,15 +104,25 @@ nonisolated enum TagRules {
     /// The export's `filter`: "2 words, no matching label".
     static func filterReason(_ trace: PhotoTraceRecord) -> String {
         guard trace.usesFilter else { return "shared picture, not filtered" }
+        guard let hasFace = trace.hasFace else { return "read by an earlier version of the filter" }
         let count = wordCount(trace.words)
-        let matches = VisionAnalyzer.matchingLabels(expTags(trace.labels))
-        return "\(count) \(count == 1 ? "word" : "words"), "
+        let matches = PhotoFilter.matchingLabels(trace.labels)
+        return (trace.isScreenshot == true ? "screenshot, " : "")
+            + "\(count) \(count == 1 ? "word" : "words"), "
+            + (hasFace ? "a face, " : "")
             + (matches.isEmpty ? "no matching label" : "matching labels: " + matches.joined(separator: ", "))
     }
 
-    static func passedFilter(_ trace: PhotoTraceRecord) -> Bool {
-        !trace.usesFilter
-            || VisionAnalyzer.isCandidate(.init(text: trace.words, labels: expTags(trace.labels)))
+    /// 1 is the filter before it looked for faces, 2 is this one. Corrections to one say nothing about the other.
+    static func filterVersion(_ trace: PhotoTraceRecord) -> Int { trace.hasFace == nil ? 1 : 2 }
+
+    /// What happened when it was read, whichever version of the filter that was.
+    static func passedFilter(_ trace: PhotoTraceRecord) -> Bool { trace.stage != .skipped }
+
+    /// What the filter says now.
+    private static func pass(_ trace: PhotoTraceRecord) -> PhotoFilter.Pass? {
+        PhotoFilter.pass(words: wordCount(trace.words), labels: trace.labels, hasFace: trace.hasFace == true,
+                         isScreenshot: trace.isScreenshot == true)
     }
 }
 

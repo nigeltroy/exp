@@ -57,6 +57,8 @@ nonisolated struct TagExportFile: Encodable {
     struct Filter: Encodable {
         var passed: Bool
         var reason: String
+        var version: Int
+        var face: Nullable<Bool>
     }
 
     struct Label: Encodable {
@@ -141,7 +143,10 @@ nonisolated struct TagExportSource: Sendable {
             location: Nullable(location),
             exp: .init(
                 stage: Nullable(stage),
-                filter: Nullable(trace.map { TagExportFile.Filter(passed: TagRules.passedFilter($0), reason: TagRules.filterReason($0)) }),
+                filter: Nullable(trace.map {
+                    TagExportFile.Filter(passed: TagRules.passedFilter($0), reason: TagRules.filterReason($0),
+                                         version: TagRules.filterVersion($0), face: Nullable($0.hasFace))
+                }),
                 words: trace?.words ?? [],
                 labels: (trace?.labels ?? []).map { .init(name: $0.name, confidence: (Double($0.confidence) * 1_000).rounded() / 1_000) },
                 provider: Nullable(trace?.provider),
@@ -185,8 +190,11 @@ nonisolated enum TagExportText {
           - `stage`: found (an experience), nothingFound (the AI read it and found none), skipped (the filter stopped it; the \
         AI never saw it), failed, or notRead. Null when exp. found nothing and nothingFound can't be told from skipped: the photo \
         couldn't be loaded to check, or the check hadn't finished.
-          - `filter`: whether it passed and why. A photo passes with 3 words or more, or a label that looks like a shop, sign \
-        or menu among its first 8 labels above 0.35.
+          - `filter`: whether it passed and why. A screenshot passes with \(PhotoFilter.screenshotWords) words or more. A photo \
+        passes if no face was found in it and it has \(PhotoFilter.photoWords) words or more, a label for printed matter at \
+        \(PhotoFilter.printedThreshold) or above, or a label for a shop or venue at \(PhotoFilter.placeThreshold) or above. `version` is 2 for these rules. Photos with \
+        1 were judged by the filter before them, so their corrections say nothing about these. `face`: whether a face was \
+        found, null when that wasn't checked (version 1).
           - `words`: the text Vision read. `labels`: every Vision scene label at 0.1 or above.
           - `provider`, `modelOutput`: which AI read it and its reply as it came. Null if it wasn't asked, or if the photo was \
         read before tagging was turned on.

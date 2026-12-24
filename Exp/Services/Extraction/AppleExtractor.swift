@@ -6,7 +6,7 @@ import CoreGraphics
 /// Guided-generation schema for Apple's on-device model.
 @Generable(description: "One experience in a photo, screenshot or shared post")
 nonisolated struct GeneratedExperience {
-    @Guide(description: "True only if this is one specific shop, brand, venue, restaurant, market or event someone might want to visit or try")
+    @Guide(description: "True only if this is one specific shop, brand, venue, restaurant, market or event someone might want to visit or try, or one film or show to watch")
     var isExperience: Bool
 
     @Guide(description: "The proper name as written, or an empty string")
@@ -26,6 +26,9 @@ nonisolated struct GeneratedExperience {
 
     @Guide(description: "Date of a concert, event, market or exhibition as yyyy-MM-dd or yyyy-MM-ddTHH:mm, otherwise an empty string. Never a post date or screenshot time.")
     var eventDate: String
+
+    @Guide(description: "True only for a film, show or anime to watch, which isn't a place")
+    var isToWatch: Bool
 }
 
 /// Guided-generation schema for everything one input shows.
@@ -94,7 +97,8 @@ nonisolated struct AppleExtractor: ExperienceExtractor {
                 category: item.category,
                 address: item.address,
                 openingHours: item.openingHours,
-                eventDate: item.eventDate
+                eventDate: item.eventDate,
+                isToWatch: item.isToWatch
             )
         }
         #if DEBUG
