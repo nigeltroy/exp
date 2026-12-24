@@ -46,26 +46,39 @@ struct PhotoFilterTests {
     }
 }
 
-struct ToWatchTests {
-    private func film(_ name: String) -> ExtractedExperience {
-        ExtractedExperience(isExperience: true, name: name, summary: "Film to watch", category: "other",
-                            address: "", openingHours: "", eventDate: "", isToWatch: true)
+struct FindKindTests {
+    private let toronto = CLLocation(latitude: 43.65, longitude: -79.38)
+
+    private func find(_ name: String, _ kind: FindKind?, category: String = "other") -> ExtractedExperience {
+        ExtractedExperience(isExperience: true, name: name, summary: "", category: category,
+                            address: "", openingHours: "", eventDate: "", kind: kind?.rawValue)
     }
 
-    @Test func aFilmIsUsableButNeverLookedUpOnTheMap() async {
-        #expect(film("Casablanca").isUsable)
-        let toronto = CLLocation(latitude: 43.65, longitude: -79.38)
-        #expect(await PlaceResolver.resolve(film("Casablanca"), near: toronto, home: toronto) == nil)
+    /// Neither has a name MapKit can be asked for.
+    @Test func filmsAndDescribedGoodsAreNeverLookedUpByName() async {
+        #expect(await PlaceResolver.resolve(find("Casablanca", .watch), near: toronto, home: toronto) == nil)
+        #expect(await PlaceResolver.resolve(find("Handmade ceramics", .goods), near: toronto, home: toronto) == nil)
     }
 
     @Test func aFilmIsNotARestaurantWithItsName() {
-        let film = DuplicateKey(name: "Casablanca", category: .other, isToWatch: true)
+        let film = DuplicateKey(name: "Casablanca", category: .other, kind: .watch)
         #expect(!DuplicateRules.isDuplicate(film, of: DuplicateKey(name: "Casablanca", category: .restaurant)))
         #expect(DuplicateRules.isDuplicate(film, of: film))
+        #expect(ExtractedExperience.usable([find("Casablanca", .watch), find("Casablanca", .place, category: "restaurant")]).count == 2)
     }
 
-    @Test func repliesWithoutTheAnswerStillDecode() throws {
+    @Test func describedGoodsOnlyMergeWhenThePicturesMatch() {
+        var goods = DuplicateKey(name: "Handmade ceramics", category: .market, kind: .goods)
+        #expect(!DuplicateRules.isDuplicate(goods, of: goods), "Two markets")
+        goods.coordinate = toronto.coordinate
+        #expect(!DuplicateRules.isDuplicate(goods, of: goods), "Two stalls at one market")
+        goods.imageDistance = 0.1
+        #expect(DuplicateRules.isDuplicate(goods, of: goods), "The same photo read again")
+    }
+
+    @Test func repliesWithoutAKindAreNamedPlaces() throws {
         let json = #"{"isExperience":true,"name":"Hay","summary":"","category":"shop","address":"","openingHours":"","eventDate":""}"#
-        #expect(try JSONDecoder().decode(ExtractedExperience.self, from: Data(json.utf8)).isToWatch == nil)
+        #expect(try JSONDecoder().decode(ExtractedExperience.self, from: Data(json.utf8)).resolvedKind == .place)
+        #expect(find("Hay", nil).resolvedKind == .place)
     }
 }

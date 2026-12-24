@@ -73,7 +73,7 @@ nonisolated enum TagRules {
         let words = "\(count) \(count == 1 ? "word" : "words")"
 
         // Its experiences are from an earlier read.
-        if stage == .found, trace.stage == .skipped { return "Found earlier. The filter would skip it now." }
+        if stage == .found, trace.stage == .skipped, trace.hasFace != nil { return "Found earlier. The filter would skip it now." }
         if stage == .skipped {
             let unseen = " The AI never saw it."
             guard let hasFace = trace.hasFace else { return "An earlier version of the filter skipped it." + unseen }
@@ -116,8 +116,10 @@ nonisolated enum TagRules {
     /// 1 is the filter before it looked for faces, 2 is this one. Corrections to one say nothing about the other.
     static func filterVersion(_ trace: PhotoTraceRecord) -> Int { trace.hasFace == nil ? 1 : 2 }
 
-    /// What happened when it was read, whichever version of the filter that was.
-    static func passedFilter(_ trace: PhotoTraceRecord) -> Bool { trace.stage != .skipped }
+    /// The answer of the filter in `filterVersion`. For version 1, whether the photo got past it.
+    static func passedFilter(_ trace: PhotoTraceRecord) -> Bool {
+        !trace.usesFilter || (trace.hasFace == nil ? trace.stage != .skipped : pass(trace) != nil)
+    }
 
     /// What the filter says now.
     private static func pass(_ trace: PhotoTraceRecord) -> PhotoFilter.Pass? {

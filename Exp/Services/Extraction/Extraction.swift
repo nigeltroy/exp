@@ -40,9 +40,10 @@ nonisolated struct ExtractedExperience: Codable, Sendable, Equatable {
     var openingHours: String
     /// ISO 8601 ("2026-12-20" or "2026-12-20T18:00"), empty if not dated.
     var eventDate: String
-    /// A film, show or anime to watch: not a place, so it's never looked up on the map. Nil (in replies kept from
-    /// before this was asked) is false.
-    var isToWatch: Bool?
+    /// `FindKind.rawValue`. Nil in replies kept from before this was asked.
+    var kind: String?
+
+    var resolvedKind: FindKind { kind.flatMap(FindKind.init(rawValue:)) ?? .place }
 
     var resolvedCategory: ExperienceCategory {
         ExperienceCategory(stored: category)
@@ -89,7 +90,8 @@ nonisolated struct ExtractedExperience: Codable, Sendable, Equatable {
     /// The same find listed twice: same name, same date and same address (blank counts as the same only as blank).
     func isRepeat(of other: ExtractedExperience) -> Bool {
         func clean(_ text: String?) -> String { NameMatch.normalized(text ?? "") }
-        return NameMatch.isSameName(name, other.name)
+        return resolvedKind == other.resolvedKind
+            && NameMatch.isSameName(name, other.name)
             && clean(eventDate) == clean(other.eventDate)
             && clean(address) == clean(other.address)
     }
@@ -140,10 +142,11 @@ nonisolated enum ExtractionPrompt {
     for that one.
     Look at the photo itself as well as any text read from it: a storefront, sign, logo, menu or poster can name \
     the place even when little text was read.
-    If goods on display have no shop or maker name in view, name them by what they are, such as "Handmade ceramics".
-    For a film, show or anime to watch, set isToWatch to true, use its title as the name, "Film to watch" or "Show to \
-    watch" as the summary and other as the category. A screening at a named cinema is an event instead. For everything \
-    else isToWatch is false.
+    Kind is place for anything with a name of its own: a place, shop, brand, maker or event. The other two are:
+    - watch: a film, show or anime to watch. The name is its title, the summary "Film to watch" or "Show to watch", and \
+    the category other. A screening at a named cinema is an event, so its kind is place.
+    - goods: goods on display at a shop or market with no shop or maker name in view. Name them by what they are, such \
+    as "Handmade ceramics". The category is market at a market, otherwise the kind of shop.
     Use an empty string for anything you can't see. Never invent details.
     Category must be one of: \(ExtractedExperience.categories.joined(separator: ", ")). Pick the broad kind of place, \
     not the dish or product: a dessert spot is restaurant or cafe, a ring brand is jewelry.
@@ -173,9 +176,9 @@ nonisolated enum ExtractionPrompt {
                 "address": string,
                 "openingHours": string,
                 "eventDate": string,
-                "isToWatch": ["type": "boolean"]
+                "kind": ["type": "string", "enum": FindKind.allCases.map(\.rawValue)]
             ],
-            "required": ["isExperience", "name", "summary", "category", "address", "openingHours", "eventDate", "isToWatch"],
+            "required": ["isExperience", "name", "summary", "category", "address", "openingHours", "eventDate", "kind"],
             "additionalProperties": false
         ]
         return [

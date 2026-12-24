@@ -73,6 +73,7 @@ nonisolated struct TagExportFile: Encodable {
         var address: String
         var openingHours: String
         var eventDate: String
+        var kind: String
     }
 
     struct You: Encodable {
@@ -154,7 +155,7 @@ nonisolated struct TagExportSource: Sendable {
                 found: found.map {
                     .init(name: $0.name, summary: $0.summary, category: $0.category,
                           address: foundIsSaved && !includesLocation ? "" : $0.address,
-                          openingHours: $0.openingHours, eventDate: $0.eventDate)
+                          openingHours: $0.openingHours, eventDate: $0.eventDate, kind: $0.resolvedKind.rawValue)
                 }
             ),
             you: .init(verdict: Nullable(record.verdict), tagsAdded: record.added, tagsRemoved: record.removed,
@@ -198,7 +199,8 @@ nonisolated enum TagExportText {
           - `words`: the text Vision read. `labels`: every Vision scene label at 0.1 or above.
           - `provider`, `modelOutput`: which AI read it and its reply as it came. Null if it wasn't asked, or if the photo was \
         read before tagging was turned on.
-          - `found`: the experiences, as exp. first gave them. For photos read before tagging was turned on, `address` may \
+          - `found`: the experiences, as exp. first gave them. `kind` is place (it has a name of its own), watch (a film or show) \
+        or goods (seen on display with no shop or maker name, so the name only describes them). For photos read before tagging was turned on, `address` may \
         have been looked up in Maps, so it's empty unless the person chose to include where photos were taken.
         - `photos[].you`: what the person said.
           - `verdict`: keep (exp. should read photos like this), filterOut (it shouldn't), or null.
@@ -298,7 +300,7 @@ extension ExtractedExperience {
         self.init(isExperience: true, name: experience.name, summary: experience.summary,
                   category: (category ?? experience.category).rawValue, address: experience.address ?? "",
                   openingHours: experience.openingHours ?? "",
-                  eventDate: experience.eventDate.map(TagExportSource.day) ?? "")
+                  eventDate: experience.eventDate.map(TagExportSource.day) ?? "", kind: experience.kindRaw)
     }
 }
 

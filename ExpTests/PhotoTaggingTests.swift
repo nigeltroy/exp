@@ -94,6 +94,13 @@ struct TagRulesTests {
         #expect(TagRules.reason(stage: .found, trace: trace, failure: nil) == "Passed an earlier version of the filter.")
         #expect(TagRules.passedFilter(trace) && TagRules.filterReason(trace) == "read by an earlier version of the filter")
         #expect(TagRules.filterVersion(trace) == 1)
+        trace.stage = .skipped
+        #expect(TagRules.reason(stage: .found, trace: trace, failure: nil) == "Passed an earlier version of the filter.",
+                "Not known whether today's would skip it")
+
+        // Read before, and worked out again since: the export gives today's answer.
+        let rebuilt = PhotoTraceRecord(stage: .found, words: ["Oak"], hasFace: false)
+        #expect(!TagRules.passedFilter(rebuilt) && TagRules.filterVersion(rebuilt) == 2)
     }
 
     @Test func titlesSayTheYearOnlyWhenItIsAnother() throws {

@@ -151,7 +151,7 @@ final class ExperiencePipeline {
                 thumbnail: thumbnail
             )
             experience.placeID = place?.identifier
-            experience.isToWatch = item.isToWatch == true
+            experience.kind = item.resolvedKind
             experience.featurePrint = featurePrint
             experience.sharedImageID = sharedImageID
             experience.foundBy = provider.rawValue
@@ -180,7 +180,7 @@ final class ExperiencePipeline {
                 sourceURL: url
             )
             experience.placeID = place?.identifier
-            experience.isToWatch = item.isToWatch == true
+            experience.kind = item.resolvedKind
             experience.foundBy = provider.rawValue
             outcome.finds.append(try save(experience, into: context))
         }
@@ -191,7 +191,7 @@ final class ExperiencePipeline {
     /// instead.
     private func save(_ experience: Experience, into context: ModelContext) throws -> Outcome.Find {
         let key = DuplicateKey(name: experience.name, category: experience.category, coordinate: experience.coordinate,
-                               placeID: experience.placeID, eventDate: experience.eventDate, isToWatch: experience.isToWatch)
+                               placeID: experience.placeID, eventDate: experience.eventDate, kind: experience.kind)
         if let existing = DuplicateFinder.existing(matching: key, featurePrint: experience.featurePrint, in: context) {
             let filled = DuplicateFinder.merge(experience, into: existing)
             try context.save()
@@ -256,11 +256,11 @@ nonisolated enum PlaceResolver {
     /// A point of interest only counts if its name carries every word that was read, or is the same name
     /// (`NameMatch.resultMatches`), so a shop MapKit doesn't know isn't pinned to a similar shop nearby.
     /// Only a place found by the experience's own name keeps MapKit's identifier; a venue found by address
-    /// doesn't, so two events there stay apart. A film or show to watch isn't a place: never searched, so it can't
-    /// be pinned to a café with its title.
+    /// doesn't, so two events there stay apart. A film or show isn't a place, so it's never searched and can't be
+    /// pinned to a café with its title. Goods named by what they are ("Handmade ceramics") are only placed by address.
     static func resolve(_ extracted: ExtractedExperience, near location: CLLocation?, home: CLLocation? = nil) async -> Place? {
-        guard extracted.isToWatch != true else { return nil }
-        let name = extracted.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard extracted.resolvedKind != .watch else { return nil }
+        let name = extracted.resolvedKind == .goods ? "" : extracted.name.trimmingCharacters(in: .whitespacesAndNewlines)
         let address = extracted.address.trimmingCharacters(in: .whitespacesAndNewlines)
         let query = [name, address].filter { !$0.isEmpty }.joined(separator: ", ")
         guard !query.isEmpty else { return nil }
