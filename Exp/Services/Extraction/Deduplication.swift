@@ -235,7 +235,7 @@ enum DuplicateFinder {
         var filled: [MergedField] = []
         if existing.address == nil, let address = new.address {
             existing.address = address
-            filled.append(.address)
+            if existing.category.hasPlace { filled.append(.address) }  // A film doesn't show it.
         }
         if existing.latitude == nil, let coordinate = new.coordinate {
             existing.latitude = coordinate.latitude
