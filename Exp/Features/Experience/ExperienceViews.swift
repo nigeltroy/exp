@@ -72,6 +72,14 @@ extension Experience {
         }
         return parts.joined(separator: " · ")
     }
+
+    /// The detail's done button. With a place: "I've been here". Without one (a brand, an online shop): "I've
+    /// explored this".
+    var doneButtonTitle: String {
+        if isDone { return "Mark as not done" }
+        if category == .film { return "I’ve watched this" }
+        return mapCoordinate == nil ? "I've explored this" : "I've been here"
+    }
 }
 
 /// Detail sheet: photo, what it is, where, when, and actions.
@@ -208,7 +216,7 @@ struct ExperienceDetailView: View {
             #endif
             Section {
                 LabeledContent("What it is", value: experience.category.label)
-                if let address = experience.address {
+                if let address = experience.shownAddress {
                     LabeledContent("Where", value: address)
                 }
                 if let hours = experience.openingHours {
@@ -224,14 +232,13 @@ struct ExperienceDetailView: View {
                                                                     foundInPhoto: companions.count + 1))
             }
             Section {
-                // With a place: "I've been here". Without one (a brand, an online shop): "I've explored this".
-                Button(experience.isDone ? "Mark as not done" : (experience.coordinate == nil ? "I've explored this" : "I've been here")) {
+                Button(experience.doneButtonTitle) {
                     experience.isDone.toggle()
                     experience.doneAt = experience.isDone ? .now : nil
                     try? context.save()
                     Task { await model.refreshPlans() }
                 }
-                if let coordinate = experience.coordinate {
+                if let coordinate = experience.mapCoordinate {
                     Button("Get directions") {
                         let item = MKMapItem(location: CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude), address: nil)
                         item.name = experience.name

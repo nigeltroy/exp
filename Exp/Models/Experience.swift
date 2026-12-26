@@ -112,6 +112,20 @@ final class Experience {
         return CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
     }
 
+    /// Where it goes on the map. A film or show has no place, even if one was read: its coordinates stay stored, so
+    /// changing the category back restores the pin.
+    var mapCoordinate: CLLocationCoordinate2D? { category.hasPlace ? coordinate : nil }
+
+    /// The address to show, for kinds that have a place.
+    var shownAddress: String? { category.hasPlace ? address : nil }
+
+    /// Search: every word typed is somewhere in the name, summary, category or address.
+    func matches(query: String) -> Bool {
+        let haystack = ([name, summary, category.rawValue, category.label, shownAddress ?? ""] + category.searchWords)
+            .joined(separator: " ")
+        return query.split(whereSeparator: \.isWhitespace).allSatisfy { haystack.localizedStandardContains($0) }
+    }
+
     /// The event date, for kinds that happen on a date. Older saves may have a post's date on a shop: hidden.
     var datedEvent: Date? { category.isDated ? eventDate : nil }
 
@@ -122,7 +136,7 @@ final class Experience {
     }
 
     func distance(from location: CLLocation?) -> CLLocationDistance? {
-        guard let location, let coordinate else { return nil }
+        guard let location, let coordinate = mapCoordinate else { return nil }
         return location.distance(from: CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude))
     }
 }
@@ -217,16 +231,22 @@ nonisolated enum FindKind: String, Codable, CaseIterable, Sendable {
 /// Broad kinds of experience, shown as "What it is". Kept general on purpose (Restaurant, not
 /// "Sticky date puddings"); the specific bit lives in `summary` and stays searchable.
 nonisolated enum ExperienceCategory: String, Codable, CaseIterable, Sendable {
-    case restaurant, cafe, bar, shop, clothing, jewelry, furniture, beauty, market, concert, event, culture, outdoors, activity, other
+    /// In the order of the photo tagging menu.
+    case restaurant, cafe, bakery, bar, shop, clothing, jewelry, furniture, beauty, market, concert, event, culture, stay, outdoors,
+         activity, film, other
 
     /// Reads stored and model-returned values, including the older "food" and "drink".
     init(stored raw: String) {
-        switch raw.lowercased().trimmingCharacters(in: .whitespaces) {
+        let raw = raw.lowercased().trimmingCharacters(in: .whitespaces)
+        switch raw {
         case "food", "restaurant": self = .restaurant
         case "drink", "cafe", "café", "coffee": self = .cafe
         case "jewellery", "jewelry": self = .jewelry
         case "museum", "gallery", "exhibition": self = .culture
-        default: self = ExperienceCategory(rawValue: raw.lowercased()) ?? .other
+        case "dessert", "patisserie": self = .bakery
+        case "hotel", "hostel", "guesthouse": self = .stay
+        case "movie", "tv", "show", "anime": self = .film
+        default: self = ExperienceCategory(rawValue: raw) ?? .other
         }
     }
 
@@ -235,18 +255,21 @@ nonisolated enum ExperienceCategory: String, Codable, CaseIterable, Sendable {
         switch self {
         case .restaurant: "Restaurant"
         case .cafe: "Café"
+        case .bakery: "Bakery & dessert"
         case .bar: "Bar"
         case .shop: "Shop"
         case .clothing: "Clothing"
         case .jewelry: "Jewelry"
         case .furniture: "Furniture"
-        case .beauty: "Beauty"
+        case .beauty: "Beauty & wellness"
         case .market: "Market"
-        case .concert: "Concert"
+        case .concert: "Concert & stage"
         case .event: "Event"
-        case .culture: "Museum & gallery"
+        case .culture: "Culture"
+        case .stay: "Stay"
         case .outdoors: "Outdoors"
         case .activity: "Activity"
+        case .film: "Film & TV"
         case .other: "Other"
         }
     }
@@ -260,32 +283,60 @@ nonisolated enum ExperienceCategory: String, Codable, CaseIterable, Sendable {
         }
     }
 
-    var systemImage: String {
+    /// Everything but a film or show: a pin, directions, nudges and "Where".
+    var hasPlace: Bool { self != .film }
+
+    /// Places to eat or drink that are easily read as one another: a bakery with tables is a café to one photo and
+    /// a bakery to the next.
+    var isEatery: Bool { self == .restaurant || self == .cafe || self == .bakery }
+
+    /// More words Search finds the category by. Not shown anywhere.
+    var searchWords: [String] {
+        switch self {
+        case .culture: ["museum", "gallery", "exhibition", "landmark", "library", "architecture"]
+        case .concert: ["gig", "live music", "theatre", "theater", "comedy", "dance"]
+        case .beauty: ["spa", "sauna", "bathhouse"]
+        case .bakery: ["patisserie", "pastry", "ice cream", "gelato", "cake"]
+        case .stay: ["hotel", "hostel", "guesthouse", "cabin"]
+        case .film: ["movie", "series", "show", "anime"]
+        default: []
+        }
+    }
+
+    /// The glyph's SF Symbol, or nil for `glyphAsset`.
+    var systemImage: String? {
         switch self {
         case .restaurant: "fork.knife"
         case .cafe: "cup.and.saucer"
+        case .bakery: "birthday.cake"
         case .bar: "wineglass"
         case .shop: "bag"
         case .clothing: "tshirt"
-        case .jewelry: "sparkles"
+        case .jewelry: nil
         case .furniture: "sofa"
         case .beauty: "comb"
         case .market: "basket"
         case .concert: "music.mic"
         case .event: "calendar"
         case .culture: "building.columns"
+        case .stay: "bed.double"
         case .outdoors: "leaf"
         case .activity: "figure.walk"
+        case .film: "play.tv"
         case .other: "mappin"
         }
     }
 
+    /// The glyph as a template image, where SF Symbols has none that fits.
+    var glyphAsset: String? { self == .jewelry ? "category.gem" : nil }
+
     var color: Color {
         switch self {
         case .furniture, .shop, .jewelry, .beauty, .other: .cobalt
-        case .clothing, .restaurant, .cafe, .bar: .accentOrange
+        case .clothing, .restaurant, .cafe, .bakery, .bar: .accentOrange
         case .event, .concert, .market, .culture: .navy
-        case .outdoors, .activity: .tileNearby
+        case .stay, .outdoors, .activity: .tileNearby
+        case .film: .tileWeekly
         }
     }
 }

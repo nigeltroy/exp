@@ -81,7 +81,7 @@ final class ExperiencePipeline {
         var found: Bool { !newExperiences.isEmpty }
         /// The photo had experiences, new or already saved: "Photos with nothing found" mustn't read it again.
         var hadFinds = false
-        /// The first find that was already saved, when nothing new was: for the "Already on your map" card.
+        /// The first find that was already saved, when nothing new was: for the "Already on your map" or "Already in To-do" card.
         var onlyMerge: Find? { found ? nil : finds.first(where: \.isDuplicate) }
     }
 

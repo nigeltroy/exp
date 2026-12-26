@@ -20,6 +20,8 @@ struct ExpApp: App {
         } catch {
             fatalError("Could not open the experiences store: \(error)")
         }
+        // Before anything can scan, share or show: new finds must not be moved too.
+        CategoryMove.runOnce(in: container.mainContext)
         let model = AppModel(container: container)
         _model = State(initialValue: model)
 

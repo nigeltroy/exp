@@ -252,9 +252,10 @@ struct MergeAndSourceTests {
     }
 
     @Test func mergeSentences() {
-        #expect(MergedField.sentence([], name: "Hay") == "It was already on your map.")
-        #expect(MergedField.sentence([.openingHours], name: "Hollow Oak Furniture") == "Added its opening hours to Hollow Oak Furniture.")
-        #expect(MergedField.sentence([.address, .openingHours], name: "Hay") == "Added its address and opening hours to Hay.")
+        #expect(MergedField.sentence([], name: "Hay", onMap: true) == "It was already on your map.")
+        #expect(MergedField.sentence([], name: "Hay", onMap: false) == "It was already in To-do.")
+        #expect(MergedField.sentence([.openingHours], name: "Hollow Oak Furniture", onMap: true) == "Added its opening hours to Hollow Oak Furniture.")
+        #expect(MergedField.sentence([.address, .openingHours], name: "Hay", onMap: true) == "Added its address and opening hours to Hay.")
     }
 
     @Test func foundLabels() {

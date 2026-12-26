@@ -54,19 +54,30 @@ final class AppModel {
         return .seconds(4)
     }
 
-    /// A shared item that was already on the map: the Map card says so for 4 seconds ("Already on your map").
+    /// A shared item that was already saved: the Map card says so for 4 seconds ("Already on your map", or "Already in
+    /// To-do" when it has no pin).
     /// Merges during a photo scan are silent.
     struct MergeNotice: Equatable {
         let experience: Experience
+        let title: String
         let sentence: String
         let shownAt: Date
+
+        /// `experience` is the saved one, after the merge added `filled` to it.
+        init(experience: Experience, filled: [MergedField], shownAt: Date = .now) {
+            let onMap = experience.mapCoordinate != nil
+            self.experience = experience
+            title = onMap ? "Already on your map" : "Already in To-do"
+            sentence = MergedField.sentence(filled, name: experience.name, onMap: onMap)
+            self.shownAt = shownAt
+        }
     }
 
     var mergeNotice: MergeNotice? {
         didSet {
             guard let notice = mergeNotice else { return }
             Task { [weak self] in
-                try? await Task.sleep(for: .seconds(4))
+                try? await Task.sleep(for: Self.toastDuration)
                 if self?.mergeNotice == notice { self?.mergeNotice = nil }
             }
         }
@@ -74,9 +85,7 @@ final class AppModel {
 
     private func noteMerge(_ outcome: ExperiencePipeline.Outcome) {
         guard let merge = outcome.onlyMerge else { return }
-        mergeNotice = MergeNotice(experience: merge.experience,
-                                  sentence: MergedField.sentence(merge.filled, name: merge.experience.name),
-                                  shownAt: .now)
+        mergeNotice = MergeNotice(experience: merge.experience, filled: merge.filled)
     }
 
     init(container: ModelContainer, preferences: Preferences = Preferences()) {
@@ -118,6 +127,7 @@ final class AppModel {
     func bootstrap() async {
         #if DEBUG
         if UserDefaults.standard.bool(forKey: "uitest.seedExperiences") { seedForUITests() }
+        if UserDefaults.standard.bool(forKey: "uitest.seedCategories") { seedCategoriesForUITests() }
         if UserDefaults.standard.bool(forKey: "uitest.seedFailed") { seedFailedForUITests() }
         if UserDefaults.standard.bool(forKey: "uitest.seedUsage") { seedUsageForUITests() }
         if let card = UserDefaults.standard.string(forKey: "uitest.scanCard") {
@@ -210,7 +220,7 @@ final class AppModel {
         // A film has no place, and goods with no name can't be searched for.
         let named = FindKind.place.rawValue
         let unplaced = (try? context.fetch(FetchDescriptor<Experience>(predicate: #Predicate<Experience> { $0.latitude == nil && $0.kindRaw == named }))) ?? []
-        for experience in unplaced {
+        for experience in unplaced where experience.category.hasPlace {
             let query = ExtractedExperience(isExperience: true, name: experience.name, summary: experience.summary,
                                             category: experience.categoryRaw, address: experience.address ?? "",
                                             openingHours: "", eventDate: "")
@@ -244,7 +254,7 @@ final class AppModel {
         )
 
         let targets = open.compactMap { experience -> NearbyMonitor.Target? in
-            guard let coordinate = experience.coordinate else { return nil }
+            guard let coordinate = experience.mapCoordinate else { return nil }
             return NearbyMonitor.Target(
                 id: experience.id.uuidString,
                 name: experience.name,
@@ -470,6 +480,39 @@ extension AppModel {
         try? context.save()
     }
 
+    /// UI tests (`-uitest.seedCategories YES`): a stay, a bakery, a museum and a film, replacing whatever is saved.
+    /// The film has coordinates, which must not show.
+    func seedCategoriesForUITests() {
+        let context = container.mainContext
+        try? context.delete(model: Experience.self)
+        let poster = UIGraphicsImageRenderer(size: CGSize(width: 360, height: 240)).image { context in
+            UIColor(red: 0.16, green: 0.22, blue: 0.48, alpha: 1).setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 360, height: 240))
+            UIColor(red: 0.08, green: 0.12, blue: 0.3, alpha: 1).setFill()
+            context.fill(CGRect(x: 0, y: 156, width: 360, height: 84))
+            UIColor(red: 1, green: 0.84, blue: 0.42, alpha: 1).setFill()
+            context.cgContext.fillEllipse(in: CGRect(x: 220, y: 30, width: 76, height: 76))
+            UIColor(red: 1, green: 0.42, blue: 0.21, alpha: 1).setFill()
+            context.fill(CGRect(x: 80, y: 60, width: 28, height: 96))
+        }.jpegData(compressionQuality: 0.8)
+        context.insert(Experience(name: "Fernhill Cabins", summary: "Lakeside cabins", category: .stay,
+                                  address: "8 Fernhill Rd", coordinate: .init(latitude: 43.6700, longitude: -79.3700), source: .shared))
+        context.insert(Experience(name: "Sable & Rye", summary: "Bakery", category: .bakery,
+                                  coordinate: .init(latitude: 43.6560, longitude: -79.3900), source: .photo))
+        context.insert(Experience(name: "Marlowe Rings", summary: "Ring brand", category: .jewelry,
+                                  coordinate: .init(latitude: 43.6600, longitude: -79.3500), source: .screenshot))
+        context.insert(Experience(name: "Halden House", summary: "Design collection", category: .culture,
+                                  coordinate: .init(latitude: 43.6450, longitude: -79.3650), source: .photo))
+        let film = Experience(name: "The Last Lighthouse", summary: "Film to watch", category: .film,
+                              address: "2 Nowhere St", coordinate: .init(latitude: 43.6500, longitude: -79.3400),
+                              source: .screenshot, thumbnail: poster)
+        film.kind = .watch
+        context.insert(film)
+        try? context.save()
+        // `-uitest.sharedAgain YES`: as if the film had just been shared a second time.
+        if UserDefaults.standard.bool(forKey: "uitest.sharedAgain") { mergeNotice = MergeNotice(experience: film, filled: []) }
+    }
+
     /// UI tests (`-uitest.seedExperiences YES`): a known set of experiences, replacing whatever is saved.
     func seedForUITests() {
         let context = container.mainContext
@@ -494,7 +537,7 @@ extension AppModel {
                                   eventDate: Date.now.addingTimeInterval(10 * day), source: .shared))
         // Two finds from one shared picture ("Also in this photo").
         for (name, summary) in [("Hollow Oak", "Furniture store"), ("Bread & Butter", "Bakery")] {
-            let find = Experience(name: name, summary: summary, category: name == "Hollow Oak" ? .furniture : .cafe,
+            let find = Experience(name: name, summary: summary, category: name == "Hollow Oak" ? .furniture : .bakery,
                                   source: .shared, thumbnail: swatch)
             find.sharedImageID = "share-uitest"
             context.insert(find)

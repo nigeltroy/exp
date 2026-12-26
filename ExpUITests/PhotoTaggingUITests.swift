@@ -55,6 +55,7 @@ final class PhotoTaggingUITests: XCTestCase {
         category.tap()
         let cafe = app.buttons["Café"].firstMatch
         XCTAssertTrue(cafe.waitForExistence(timeout: 5), "The category menu opens")
+        attach(app, "One photo – category menu")
         cafe.tap()
         XCTAssertTrue(app.staticTexts["exp. said Shop"].waitForExistence(timeout: 3))
         attach(app, "One photo – new category")

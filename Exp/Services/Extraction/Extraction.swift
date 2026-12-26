@@ -45,8 +45,14 @@ nonisolated struct ExtractedExperience: Codable, Sendable, Equatable {
 
     var resolvedKind: FindKind { kind.flatMap(FindKind.init(rawValue:)) ?? .place }
 
+    /// Something to watch is always Film & TV, and nothing else is: a "film" at a named place is a screening there.
     var resolvedCategory: ExperienceCategory {
-        ExperienceCategory(stored: category)
+        let read = ExperienceCategory(stored: category)
+        switch resolvedKind {
+        case .watch: return .film
+        case .place: return read == .film ? .event : read
+        case .goods: return read == .film ? .other : read
+        }
     }
 
     /// Only for things that happen on a date (concerts, events, markets, exhibitions). A date on a
@@ -145,12 +151,16 @@ nonisolated enum ExtractionPrompt {
     the place even when little text was read.
     Kind is place for anything with a name of its own: a place, shop, brand, maker or event. The other two are:
     - watch: a film, show or anime to watch. The name is its title, the summary "Film to watch" or "Show to watch", and \
-    the category other. A screening at a named cinema is an event, so its kind is place.
+    the category film. A screening at a named cinema is an event, so its kind is place.
     - goods: goods on display at a shop or market with no shop or maker name in view. Name them by what they are, such \
     as "Handmade ceramics". The category is market at a market, otherwise the kind of shop.
     Use an empty string for anything you can't see. Never invent details.
     Category must be one of: \(ExtractedExperience.categories.joined(separator: ", ")). Pick the broad kind of place, \
-    not the dish or product: a dessert spot is restaurant or cafe, a ring brand is jewelry.
+    not the dish or product: a ring brand is jewelry. bakery is for bakeries, patisseries, ice cream, dessert and cake \
+    shops. stay is for hotels, guesthouses, cabins and other places to sleep. culture is for museums, galleries, \
+    exhibitions, libraries, landmarks and notable buildings. concert is for live music, theatre, comedy and dance. \
+    beauty is for beauty, spas, saunas and bathhouses. film is only for something to watch at home or anywhere; a \
+    screening at a named cinema is event. Use other only when nothing else fits.
     Event date is only for things that happen on a date (a concert, event, market or exhibition). Never use the date \
     a post was made, the time on a screenshot's status bar, or today's date.
     """
