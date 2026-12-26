@@ -193,7 +193,8 @@ nonisolated enum TagExportText {
         couldn't be loaded to check, or the check hadn't finished.
           - `filter`: whether it passed and why. A picture of exp. itself never passes. A screenshot passes with \(PhotoFilter.screenshotWords) words or more. A photo \
         passes if no face was found in it and it has \(PhotoFilter.photoWords) words or more, a label for printed matter at \
-        \(PhotoFilter.printedThreshold) or above, or a label for a shop or venue at \(PhotoFilter.placeThreshold) or above. `version` is 3 for these rules; 2 was the same without the one about exp. itself. Photos with \
+        \(PhotoFilter.printedThreshold) or above, or a label for a shop or venue at \(PhotoFilter.placeThreshold) or above. `version` is 3 for these rules; 2 was the same without the one about exp. itself. It's this version's answer for the saved words, so `passed` can be false for a photo \
+        the AI read before (stage found or nothingFound). Photos with \
         1 were judged by the filter before them, so their corrections say nothing about these. `face`: whether a face was \
         found, null when that wasn't checked (version 1).
           - `words`: the text Vision read. `labels`: every Vision scene label at 0.1 or above.

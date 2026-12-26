@@ -47,12 +47,15 @@ class FilterTests(unittest.TestCase):
     def test_exp_itself(self):
         for words in (["Hollow Oak", "Map", "To-do", "Settings"], ["Hollow Oak", "Map To-do Settings"],
                       ["exp.", "Corduroy Lounge", "Map", "op-ol", "Settings"], ["What it is", "Restaurant", "Found"],
-                      ["Hollow Oak", "Deleteexperience"]):
+                      ["Hollow Oak", "Deleteexperience"], ["QUEEN ST E", "exp.", "Corduroy Lounge"], ["Hollow Oak", "ALSO IN THIS PHOTO"]):
             with self.subTest(words):
                 self.assertFalse(FILTER.now(photo(words=words, labels=[("storefront", 0.9)], kind="screenshot")))
         for words in (["Hollow Oak", "Map", "Settings"], ["Night Market", "What it is", "Where"], ["Milk 2L", "EXP. 12/27"]):
             with self.subTest(words):
                 self.assertTrue(FILTER.now(photo(words=words, kind="screenshot")))
+
+    def test_a_photographed_label_can_say_exp(self):
+        self.assertTrue(FILTER.now(photo(words=["Milk 2 litres", "exp.", "12/27 best before"])))
 
     def test_the_app_still_uses_the_wording_exp_is_recognised_by(self):
         app = s.PHOTO_FILTER.parents[2]

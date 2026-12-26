@@ -55,13 +55,26 @@ struct ExpScreenTests {
         ["Corduroy Lounge", "What it is", "Restaurant", "Where", "1012 Queen St E", "Found", "From a screenshot"],
         ["exp.", "Corduroy Lounge", "What it is", "Restaurant"],
         ["Hollow Oak", "I’ve been here", "Report an issue", "Deleteexperience"],
-        ["2 experiences in this photo", "Hollow Oak", "Viewing"]
+        ["2 experiences in this photo", "Hollow Oak", "Viewing"],
+        ["Hollow Oak", "ALSO IN THIS PHOTO", "Bread & Butter", "Café"],
+        ["6 of 6", "You’re set.", "Hollow Oak", "Go to my map"]
     ])
     func itsOwnScreensNeverPass(_ text: [String]) {
         for isScreenshot in [true, false] {
             #expect(PhotoFilter.pass(text: text, labels: [SceneLabel(name: "storefront", confidence: 0.9)], hasFace: false,
                                      isScreenshot: isScreenshot) == nil)
         }
+    }
+
+    /// The Map with a find's sheet half open: the wordmark is all there is of exp.
+    @Test func theWordmarkIsEnoughOnlyOnAScreenshot() {
+        func pass(_ text: [String], isScreenshot: Bool) -> PhotoFilter.Pass? {
+            PhotoFilter.pass(text: text, labels: [], hasFace: false, isScreenshot: isScreenshot)
+        }
+        #expect(pass(["9:41", "exp.", "QUEEN ST E", "Corduroy Lounge"], isScreenshot: true) == nil)
+        #expect(pass(["Milk 2 litres", "exp.", "12/27 best before"], isScreenshot: false) == .words)
+        #expect(pass(["Milk 2 litres", "EXP.", "12/27"], isScreenshot: true) == .screenshot)
+        #expect(pass(["Level 4", "EXP", "Map", "Settings"], isScreenshot: true) == .screenshot)
     }
 
     @Test(arguments: [
@@ -80,7 +93,8 @@ struct ExpScreenTests {
         let url = try #require(Bundle(for: BundleToken.self).url(forResource: "exp-screen-\(name)", withExtension: "jpg"))
         let image = try #require(UIImage(contentsOfFile: url.path)?.cgImage)
         let result = await VisionAnalyzer.analyze(image)
-        #expect(PhotoFilter.showsExp(result.text), "Vision read: \(result.text)")
+        Attachment.record(result.text.joined(separator: "\n"), named: "Vision read – \(name).txt")
+        #expect(PhotoFilter.showsExp(result.text, isScreenshot: true), "Vision read: \(result.text)")
         #expect(!VisionAnalyzer.isCandidate(result, isScreenshot: true))
     }
 

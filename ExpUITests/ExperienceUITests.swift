@@ -132,6 +132,22 @@ final class ExperienceUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Bread & Butter"].waitForExistence(timeout: 4), "Picking it in the panel should open its detail")
     }
 
+    /// A pin opens the sheet at half height, with the wordmark still showing. The pictures are what `ExpScreenTests`
+    /// needs to recognise.
+    func testMapSheetOpensAtHalfHeight() throws {
+        let arguments = app.launchArguments
+        for name in ["Corduroy Lounge", "Hollow Oak"] {
+            app.terminate()
+            app.launchArguments = arguments + ["-uitest.openOnMap", name]
+            app.launch()
+            let title = app.navigationBars[name]
+            XCTAssertTrue(title.waitForExistence(timeout: 10), "The Map sheet should open")
+            sleep(2)
+            XCTAssertGreaterThan(title.frame.minY, app.frame.height * 0.35, "At half height")
+            snapshot("Map sheet – half height, \(name)")
+        }
+    }
+
     /// Reporting from the Map's sheet and keeping the experience: the thank-you shows over the sheet.
     func testReportFromTheMapSheetShowsTheToastOverIt() throws {
         app.terminate()

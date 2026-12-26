@@ -32,7 +32,7 @@ from pathlib import Path
 PHOTO_FILTER = Path(__file__).resolve().parents[2] / "Exp/Services/Extraction/PhotoFilter.swift"
 # The Swift that `Filter` copies, by function. If Swift's changes, both have to be changed with it.
 COPIED = {
-    "pass": "if showsExp(text) { return nil } let words = wordCount(text) if isScreenshot { return words >= screenshotWords ? .screenshot : nil } guard !hasFace else { return nil } "
+    "pass": "if showsExp(text, isScreenshot: isScreenshot) { return nil } let words = wordCount(text) if isScreenshot { return words >= screenshotWords ? .screenshot : nil } guard !hasFace else { return nil } "
             "let matches = matchingLabels(labels) if !matches.isEmpty { return .labels(matches) } "
             "return words >= photoWords ? .words : nil",
     "matchingLabels": "labels.filter { label in (label.confidence >= printedThreshold && printedLabels.contains(label.name)) "
@@ -40,10 +40,13 @@ COPIED = {
     "showsExp": 'let lines = Set(text.map(letters)) let all = letters(text.joined()) '
                 'if expPhrases.contains(where: { all.contains(letters($0)) }) { return true } '
                 'if all.contains(letters(expTabs.joined())) { return true } '
+                '// As written: "EXP." is an expiry date. '
+                'let wordmark = text.contains { ["exp.", "exp"].contains($0.trimmingCharacters(in: .whitespaces)) } '
+                'if wordmark && isScreenshot { return true } '
                 '// With the wordmark on the Map, one tab can be misread. '
                 'let tabs = expTabs.filter { lines.contains(letters($0)) }.count '
-                'if tabs == expTabs.count || (tabs == expTabs.count - 1 && lines.contains("exp")) { return true } '
-                'return lines.contains("whatitis") && (lines.contains("found") || lines.contains("exp"))',
+                'if tabs == expTabs.count || (tabs == expTabs.count - 1 && wordmark) { return true } '
+                'return lines.contains("whatitis") && (lines.contains("found") || wordmark)',
     "letters": "text.lowercased().filter { $0.isLetter || $0.isNumber }",
     "wordCount": 'text.joined(separator: " ").split(whereSeparator: \\.isWhitespace).count',
 }
@@ -96,10 +99,13 @@ class Filter:
         lines, everything = {letters(line) for line in text}, letters("".join(text))
         if any(letters(phrase) in everything for phrase in self.exp_phrases) or letters("".join(self.exp_tabs)) in everything:
             return True
-        tabs = sum(letters(tab) in lines for tab in self.exp_tabs)
-        if tabs == len(self.exp_tabs) or (tabs == len(self.exp_tabs) - 1 and "exp" in lines):
+        wordmark = any(line.strip() in ("exp.", "exp") for line in text)
+        if wordmark and photo["kind"] == "screenshot":
             return True
-        return "whatitis" in lines and ("found" in lines or "exp" in lines)
+        tabs = sum(letters(tab) in lines for tab in self.exp_tabs)
+        if tabs == len(self.exp_tabs) or (tabs == len(self.exp_tabs) - 1 and wordmark):
+            return True
+        return "whatitis" in lines and ("found" in lines or wordmark)
 
     def matches(self, photo):
         """The matching labels. Exported confidences are rounded to 3 decimals, so one just under a threshold can

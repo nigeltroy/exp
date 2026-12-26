@@ -22,9 +22,10 @@ nonisolated enum PhotoFilter {
     static let placeHints = ["storefront", "interior_shop", "restaurant", "museum", "gallery", "market", "bakery", "cafe", "boutique"]
 
     /// exp.'s own screens are never read, or the places on them would be saved again. A picture shows one when it has
-    /// any of these phrases, or its tab bar, or a find's page. All compared as `letters`.
-    static let expPhrases = ["Delete experience", "Search your experiences", "experiences in this photo", "Not a place or event",
-                             "Your experiences will pop up on the map", "Words exp. read", "Add one exp. missed"]
+    /// any of these phrases, its tab bar, its wordmark or a find's page. All compared as `letters`.
+    static let expPhrases = ["Delete experience", "Search your experiences", "experiences in this photo", "Also in this photo", "Not a place or event",
+                             "Your experiences will pop up on the map", "Go to my map",
+                             "Words exp. read", "Add one exp. missed"]
     static let expTabs = ["Map", "To-do", "Settings"]
 
     /// Why a photo passed.
@@ -36,7 +37,7 @@ nonisolated enum PhotoFilter {
 
     /// Nil when the photo is skipped.
     static func pass(text: [String], labels: [SceneLabel], hasFace: Bool, isScreenshot: Bool) -> Pass? {
-        if showsExp(text) { return nil }
+        if showsExp(text, isScreenshot: isScreenshot) { return nil }
         let words = wordCount(text)
         if isScreenshot { return words >= screenshotWords ? .screenshot : nil }
         guard !hasFace else { return nil }
@@ -46,16 +47,20 @@ nonisolated enum PhotoFilter {
     }
 
     /// Whether the picture is of exp. itself, from the lines Vision read. Not only for screenshots: one sent through
-    /// another app is an ordinary photo to the library.
-    static func showsExp(_ text: [String]) -> Bool {
+    /// another app is an ordinary photo to the library. But the wordmark alone, as above a half-open sheet on the Map,
+    /// is enough only on a screenshot: a photographed label can say "exp." too.
+    static func showsExp(_ text: [String], isScreenshot: Bool) -> Bool {
         let lines = Set(text.map(letters))
         let all = letters(text.joined())
         if expPhrases.contains(where: { all.contains(letters($0)) }) { return true }
         if all.contains(letters(expTabs.joined())) { return true }
+        // As written: "EXP." is an expiry date.
+        let wordmark = text.contains { ["exp.", "exp"].contains($0.trimmingCharacters(in: .whitespaces)) }
+        if wordmark && isScreenshot { return true }
         // With the wordmark on the Map, one tab can be misread.
         let tabs = expTabs.filter { lines.contains(letters($0)) }.count
-        if tabs == expTabs.count || (tabs == expTabs.count - 1 && lines.contains("exp")) { return true }
-        return lines.contains("whatitis") && (lines.contains("found") || lines.contains("exp"))
+        if tabs == expTabs.count || (tabs == expTabs.count - 1 && wordmark) { return true }
+        return lines.contains("whatitis") && (lines.contains("found") || wordmark)
     }
 
     /// Only letters and digits, in lower case: Vision varies in spaces, hyphens and apostrophes.

@@ -77,7 +77,7 @@ nonisolated enum TagRules {
         if stage == .skipped {
             let unseen = " The AI never saw it."
             guard let hasFace = trace.hasFace else { return "An earlier version of the filter skipped it." + unseen }
-            if PhotoFilter.showsExp(trace.words) { return "A screenshot of exp. itself." + unseen }
+            if PhotoFilter.showsExp(trace.words, isScreenshot: trace.isScreenshot == true) { return "A screenshot of exp. itself." + unseen }
             if trace.isScreenshot == true { return "A screenshot with \(count == 0 ? "no words" : "only \(words)")." + unseen }
             if hasFace { return "There’s a face in it." + unseen }
             return (count == 0 ? "No words" : "Only \(words)")
@@ -110,7 +110,7 @@ nonisolated enum TagRules {
         let count = wordCount(trace.words)
         let matches = PhotoFilter.matchingLabels(trace.labels)
         return (trace.isScreenshot == true ? "screenshot, " : "")
-            + (PhotoFilter.showsExp(trace.words) ? "exp. itself, " : "")
+            + (PhotoFilter.showsExp(trace.words, isScreenshot: trace.isScreenshot == true) ? "exp. itself, " : "")
             + "\(count) \(count == 1 ? "word" : "words"), "
             + (hasFace ? "a face, " : "")
             + (matches.isEmpty ? "no matching label" : "matching labels: " + matches.joined(separator: ", "))
