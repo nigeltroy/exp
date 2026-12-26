@@ -67,10 +67,15 @@ extension Experience {
             parts.append(date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)))
         }
         if let meters = experience.distance(from: here) {
-            parts.append(Measurement(value: meters, unit: UnitLength.meters)
-                .formatted(.measurement(width: .abbreviated, usage: .road)))
+            parts.append(Self.distanceText(meters))
         }
         return parts.joined(separator: " · ")
+    }
+
+    /// "350 m", "1.2 km", or feet and miles where the locale uses them.
+    static func distanceText(_ meters: CLLocationDistance, locale: Locale = .current) -> String {
+        Measurement(value: meters, unit: UnitLength.meters)
+            .formatted(.measurement(width: .abbreviated, usage: .road).locale(locale))
     }
 
     /// The detail's done button. With a place: "I've been here". Without one (a brand, an online shop): "I've

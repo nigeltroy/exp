@@ -315,3 +315,13 @@ Design: canvas version 1798288056-c119, handoff `exp-design/handoffs/categories-
 - A share that was already saved says "Already in To-do" instead of "Already on your map" when the saved one has no pin.
 - Jewelry's gem is the template image `category.gem`, because SF Symbols has none. Draw category glyphs with `CategoryGlyph`.
 - UI tests: `-uitest.seedCategories YES`.
+
+## Ask exp. in Search (Dec 26)
+Design: canvas version 1798289199-7553, handoff `exp-design/handoffs/ask-exp-handoff.md`.
+- **Who does what:** Apple's on-device model turns a question into an `AskDraft`. `AskQuery.init(draft:…)` checks the draft against the question. `AskFinder` finds the experiences and writes the sentence, so names, counts, distances, dates and hours never come from the model.
+- **Saved text never reaches the model.** It is given the question and the one before it, so a saved name can't instruct it and a long chat can't outgrow it.
+- **Plain words win.** `AskLexicon` reads kinds, "around here", days and "haven't tried" without the model. In English, the model's own idea of near, days and status is ignored: a wrong guess would hide results. In other languages the model decides.
+- **Follow-ups** keep earlier conditions unless replaced. "Show me all my…" starts over.
+- `AskChat` belongs to `AppModel` and lives in memory only. It keeps experience IDs, not the objects, so a deleted one leaves its card.
+- The provider that reads photos doesn't matter: questions always use Apple's on-device model.
+- UI tests: `-uitest.ask available` replaces only the model (`ScriptedAskInterpreter`). Simulators on CI don't have it, so how well the real model reads questions has to be checked on an iPhone.
