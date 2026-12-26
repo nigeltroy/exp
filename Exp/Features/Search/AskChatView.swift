@@ -9,11 +9,10 @@ struct AskChatView: View {
 
     /// Height between the title and the field: the newest turn is at least this tall, so it can reach the top.
     @State private var visibleHeight: CGFloat = 0
-    /// The newest question is held at the top while the keyboard leaves and the answer arrives, until the person scrolls.
+    /// The newest question is held at the top while the keyboard comes and goes, until the person scrolls.
     @State private var holdsNewest = false
 
-    /// What the scroll position depends on. A new question and a new height often arrive together, as the keyboard
-    /// leaves, so one `onChange` handles both: two would run in turn, and the second would act on the old question.
+    /// What the scroll position depends on.
     private struct Position: Equatable {
         var newest: AskChat.Turn.ID?
         var height: CGFloat
@@ -48,7 +47,9 @@ struct AskChatView: View {
                 if new.newest != old.newest {
                     holdsNewest = true
                     withAnimation(.snappy) { proxy.scrollTo(newest, anchor: .top) }
-                } else if holdsNewest {
+                } else if holdsNewest && new.height < old.height {
+                    // The keyboard came up. Not when it leaves: the question stays in place by itself, and a scroll here
+                    // would cancel the one to a new question, which arrives a moment later.
                     proxy.scrollTo(newest, anchor: .top)
                 }
             }
