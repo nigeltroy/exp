@@ -59,12 +59,12 @@ nonisolated enum CalendarAccess: Equatable, Sendable {
 }
 
 /// Photos, Calendar and Notifications permissions. Location lives in `LocationService`.
-/// Nothing here is called at launch: each request runs only from its onboarding step or from Settings.
+/// Nothing here is called at launch: Photos is asked for in onboarding, and the rest only from Settings.
 @Observable
 final class PermissionCenter {
     private(set) var photos = PermissionCenter.currentPhotoAccess()
-    private(set) var calendar = CalendarAccess(EKEventStore.authorizationStatus(for: .event))
-    private(set) var notifications: NotificationAccess = PermissionCenter.uitestNotificationsGranted ? .granted : .notDetermined
+    private(set) var calendar = PermissionCenter.currentCalendarAccess()
+    private(set) var notifications: NotificationAccess = PermissionCenter.uitestNotifications ?? .notDetermined
 
     let eventStore = EKEventStore()
     /// Calendar accounts on the iPhone that could be Google (CalDAV, not iCloud). Needs calendar access.
@@ -73,25 +73,37 @@ final class PermissionCenter {
     /// Re-reads every status. Call when the app becomes active (the user may have changed them in iOS Settings).
     func refresh() async {
         photos = Self.currentPhotoAccess()
-        calendar = CalendarAccess(EKEventStore.authorizationStatus(for: .event))
+        calendar = Self.currentCalendarAccess()
         refreshCalendarSources()
         let settings = await UNUserNotificationCenter.current().notificationSettings()
         notifications = NotificationAccess(settings.authorizationStatus)
-        if Self.uitestNotificationsGranted { notifications = .granted }
+        if let forced = Self.uitestNotifications { notifications = forced }
     }
 
     /// UI tests: iOS's notification prompt can't be answered reliably in cloned simulators, so
     /// `-uitest.notificationsGranted YES` treats notifications as allowed from launch, before the first
-    /// `refresh()` finishes, and a request never shows the prompt.
-    private static var uitestNotificationsGranted: Bool {
+    /// `refresh()` finishes, and a request never shows the prompt. `-uitest.notificationsDenied YES` is the opposite.
+    private static var uitestNotifications: NotificationAccess? {
         #if DEBUG
-        UserDefaults.standard.bool(forKey: "uitest.notificationsGranted")
-        #else
-        false
+        if UserDefaults.standard.bool(forKey: "uitest.notificationsGranted") { return .granted }
+        if UserDefaults.standard.bool(forKey: "uitest.notificationsDenied") { return .denied }
         #endif
+        return nil
     }
 
-    /// Shows the iOS Photos prompt ("Allow full access" on step 3).
+    /// iOS's calendar access, or in debug builds what `-uitest.calendar granted|denied` says.
+    private static func currentCalendarAccess() -> CalendarAccess {
+        #if DEBUG
+        switch UserDefaults.standard.string(forKey: "uitest.calendar") {
+        case "granted": return .granted
+        case "denied": return .denied
+        default: break
+        }
+        #endif
+        return CalendarAccess(EKEventStore.authorizationStatus(for: .event))
+    }
+
+    /// Shows the iOS Photos prompt.
     @discardableResult
     func requestPhotos() async -> PhotoAccess {
         let status = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
@@ -120,13 +132,10 @@ final class PermissionCenter {
         }
     }
 
-    /// Shows the iOS notification prompt ("Turn on reminders" on step 4).
+    /// Shows the iOS notification prompt.
     @discardableResult
     func requestNotifications() async -> Bool {
-        if Self.uitestNotificationsGranted {
-            notifications = .granted
-            return true
-        }
+        if let forced = Self.uitestNotifications { return forced == .granted }
         let granted = (try? await UNUserNotificationCenter.current()
             .requestAuthorization(options: [.alert, .sound, .badge])) ?? false
         notifications = granted ? .granted : .denied
@@ -178,6 +187,12 @@ extension UIApplication {
         var top = scene?.keyWindow?.rootViewController
         while let presented = top?.presentedViewController { top = presented }
         return top
+    }
+
+    /// Closes any sheet over the tabs, so the tab behind it can be seen.
+    func dismissSheets() {
+        let scene = connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        scene?.keyWindow?.rootViewController?.dismiss(animated: true)
     }
 
     static var settingsURL: URL { URL(string: UIApplication.openSettingsURLString)! }

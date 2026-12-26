@@ -1,15 +1,13 @@
 import SwiftUI
 
 /// Grouped list on #F2F3F8 with white cards and a 30 pt coloured tile on each row.
-/// Every permission from onboarding can be changed here.
+/// Photo access from onboarding can be changed here, and everything onboarding leaves out is turned on here.
 struct SettingsTab: View {
     @Environment(AppModel.self) private var model
     @Environment(Preferences.self) private var preferences
     @Environment(PermissionCenter.self) private var permissions
-    @Environment(LocationService.self) private var location
     @Environment(PhotoScanner.self) private var scanner
     @Environment(UsageLedger.self) private var usage
-    @Environment(\.openURL) private var openURL
 
     @State private var showPhotoAccess = false
     @State private var showGoogleAccounts = false
@@ -20,12 +18,10 @@ struct SettingsTab: View {
     @State private var rescanCounts = (nothingFound: 0, all: 0)
 
     var body: some View {
-        @Bindable var preferences = preferences
-
         NavigationStack {
             List {
                 sourcesSection
-                notificationsSection(preferences: $preferences)
+                notificationsSection
                 aiSection
                 helpSection
                 #if DEBUG
@@ -56,7 +52,7 @@ struct SettingsTab: View {
                             Task { await model.resetForDevelopment() }
                         }
                     } message: {
-                        Text("Deletes your experiences, photo tags, API keys and settings, and starts onboarding again, where exp. asks about each source again. iOS remembers its own permission answers until the app is deleted.")
+                        Text("Deletes your experiences, photo tags, API keys and settings, turns every notification off, and starts onboarding again. iOS remembers its own permission answers until the app is deleted.")
                     }
                 } header: {
                     SectionHeader("Developer")
@@ -80,6 +76,8 @@ struct SettingsTab: View {
             .navigationDestination(for: SettingsRoute.self) { route in
                 switch route {
                 case .faq(let open): FAQView(initiallyOpen: open)
+                case .notifications: NotificationsView()
+                case .nudgeCategories: NudgeCategoriesView()
                 case .provider: ProviderPickerView()
                 case .keys: APIKeysView(onChange: { provider in
                     keysVersion += 1
@@ -99,25 +97,12 @@ struct SettingsTab: View {
                 PhotoAccessSheet()
                     .presentationDetents([.height(440)])
             }
-            .alert(
-                settingsPrompt?.title ?? "",
-                isPresented: Binding(get: { settingsPrompt != nil }, set: { if !$0 { settingsPrompt = nil } }),
-                presenting: settingsPrompt
-            ) { prompt in
-                Button("Open iOS Settings") { openURL(UIApplication.settingsURL) }
-                Button(prompt.isRemoval ? "Keep access" : "Not now", role: .cancel) {}
-            } message: { prompt in
-                Text(prompt.message)
-            }
+            .settingsPrompt($settingsPrompt)
             .onAppear {
                 scanner.refreshFailedCount()
                 model.refreshFailedShares()
             }
-            .onChange(of: preferences.morningDigestEnabled) { replan() }
-            .onChange(of: preferences.morningHour) { replan() }
-            .onChange(of: preferences.weeklyDigestEnabled) { replan() }
-            .onChange(of: preferences.weeklyDay) { replan() }
-            .onChange(of: preferences.nearbyNudgesEnabled) { replan() }
+            .onChange(of: preferences.notifications) { replan() }
             .onChange(of: preferences.calendarEnabled) { replan() }
             .onChange(of: preferences.googleCalendarEnabled) { replan() }
             .onChange(of: preferences.googleAccountIDs) { replan() }
@@ -272,92 +257,23 @@ struct SettingsTab: View {
 
     // MARK: Notifications
 
-    private func notificationsSection(preferences: Bindable<Preferences>) -> some View {
+    private var notificationsSection: some View {
         Section {
-            SettingsRow(systemImage: "sun.max", tint: .tileMorning, title: "Morning digest") {
-                Toggle("Morning digest", isOn: notificationBinding(preferences.morningDigestEnabled))
-                    .labelsHidden()
-            }
-            if notificationBinding(preferences.morningDigestEnabled).wrappedValue {
-                CompactMenuRow(
-                    "Time",
-                    accessibilityTitle: "Morning digest time",
-                    identifier: "settings.morningTime",
-                    selection: preferences.morningHour,
-                    options: DigestHour.allCases,
-                    label: \.label
-                )
-            }
-
-            SettingsRow(systemImage: "calendar.badge.clock", tint: .tileWeekly, title: "Weekly digest") {
-                Toggle("Weekly digest", isOn: notificationBinding(preferences.weeklyDigestEnabled))
-                    .labelsHidden()
-            }
-            if notificationBinding(preferences.weeklyDigestEnabled).wrappedValue {
-                CompactMenuRow(
-                    "Day",
-                    accessibilityTitle: "Weekly digest day",
-                    identifier: "settings.weeklyDay",
-                    selection: preferences.weeklyDay,
-                    options: DigestDay.allCases,
-                    label: \.fullLabel
-                )
-            }
-
-            SettingsRow(systemImage: "mappin", tint: .tileNearby, title: "Nearby nudges", subtitle: location.access.settingsLabel) {
-                Toggle("Nearby nudges", isOn: Binding(
-                    get: { preferences.wrappedValue.nearbyNudgesEnabled && location.access.isAuthorized },
-                    set: setNearby
-                ))
-                .labelsHidden()
-            }
-        } header: {
-            SectionHeader("Notifications")
-        } footer: {
-            if permissions.notifications == .denied {
-                SectionFooter("Notifications are off for exp. Turn them on in iOS Settings to get digests and nudges.")
-            }
-        }
-    }
-
-    /// A digest toggle that asks for notification permission the first time, or points to iOS Settings.
-    private func notificationBinding(_ binding: Binding<Bool>) -> Binding<Bool> {
-        Binding(
-            get: { binding.wrappedValue && permissions.notifications == .granted },
-            set: { on in
-                guard on else { binding.wrappedValue = false; return }
-                switch permissions.notifications {
-                case .granted: binding.wrappedValue = true
-                case .notDetermined: Task { binding.wrappedValue = await permissions.requestNotifications() }
-                case .denied: settingsPrompt = .notifications
+            NavigationLink(value: SettingsRoute.notifications) {
+                SettingsRow(systemImage: "bell", tint: .alertOrange, title: "Notifications") {
+                    Text(model.activeNotifications.label)
+                        .font(.body(15, relativeTo: .subheadline))
+                        .foregroundStyle(Color.muted)
                 }
             }
-        )
+            .accessibilityIdentifier("settings.notifications")
+        }
     }
 
     /// Both calendar rows share one iOS permission: offer to remove it once neither uses it.
     private func offerToRemoveCalendarAccess() {
         if !preferences.calendarEnabled && !preferences.googleCalendarEnabled && permissions.calendar == .granted {
             settingsPrompt = .removeCalendar
-        }
-    }
-
-    private func setNearby(_ on: Bool) {
-        guard on else {
-            preferences.nearbyNudgesEnabled = false
-            if location.access.isAuthorized { settingsPrompt = .removeLocation }
-            return
-        }
-        switch location.access {
-        case .whenInUse, .always:
-            preferences.nearbyNudgesEnabled = true
-            if permissions.notifications == .notDetermined {
-                Task { await permissions.requestNotifications() }
-            }
-        case .notDetermined:
-            Task { preferences.nearbyNudgesEnabled = await location.requestWhenInUse().isAuthorized }
-        case .denied:
-            settingsPrompt = .location
         }
     }
 
@@ -508,6 +424,8 @@ struct SettingsTab: View {
 
 enum SettingsRoute: Hashable {
     case faq(open: Int?)
+    case notifications
+    case nudgeCategories
     case provider
     case keys
     case home
@@ -517,38 +435,6 @@ enum SettingsRoute: Hashable {
     #if DEBUG
     case tagPhotos
     #endif
-}
-
-private enum SettingsPrompt: String, Identifiable {
-    case calendar, notifications, location
-    /// After turning a source off while iOS still allows it: iOS only lets the person remove access.
-    case removePhotos, removeCalendar, removeLocation
-
-    var id: String { rawValue }
-
-    var isRemoval: Bool { [.removePhotos, .removeCalendar, .removeLocation].contains(self) }
-
-    var title: String {
-        switch self {
-        case .calendar: "Calendar access is off"
-        case .notifications: "Notifications are off"
-        case .location: "Location is off"
-        case .removePhotos: "Remove photo access too?"
-        case .removeCalendar: "Remove calendar access too?"
-        case .removeLocation: "Remove location access too?"
-        }
-    }
-
-    var message: String {
-        switch self {
-        case .calendar: "Allow exp. to see your calendar in iOS Settings so digests can plan around your free time."
-        case .notifications: "Allow notifications for exp. in iOS Settings to get your digests and nearby nudges."
-        case .location: "Allow location for exp. in iOS Settings, then choose Always so nudges work with the app closed."
-        case .removePhotos: "exp. has stopped reading your photos. iOS still allows access; set Photos to None in iOS Settings to remove it, and iOS will ask again next time."
-        case .removeCalendar: "exp. has stopped reading your calendars. To remove access completely, turn off Calendars for exp. in iOS Settings."
-        case .removeLocation: "Nearby nudges are off. To remove location access completely, set Location to Never in iOS Settings."
-        }
-    }
 }
 
 // MARK: - Row building blocks
@@ -642,8 +528,10 @@ enum SettingsIcon {
 
 /// A setting that belongs to the row above it (a digest's time or day, Google's accounts):
 /// indented to the parent's title, with the current value and a dropdown.
-private struct SubSettingRow<Value: View>: View {
+struct SubSettingRow<Value: View>: View {
     let title: String
+    /// To the parent's title. 0 in a card with no icons.
+    var indent: CGFloat = 41
     @ViewBuilder var value: Value
 
     var body: some View {
@@ -654,14 +542,20 @@ private struct SubSettingRow<Value: View>: View {
             Spacer()
             value
         }
-        .padding(.leading, 45)
+        .padding(.leading, indent)
         .frame(minHeight: 30)
-        .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 6, trailing: 16))
+        .subSettingInsets()
     }
 }
 
+extension View {
+    /// A sub-row's margins: the sides line up with the main rows. A button or link around a `SubSettingRow` needs them
+    /// too, as the list only reads them from the row itself.
+    func subSettingInsets() -> some View { listRowInsets(EdgeInsets(top: 4, leading: 20, bottom: 6, trailing: 20)) }
+}
+
 /// The pill a sub-setting shows its value in.
-private struct PillLabel: View {
+struct PillLabel: View {
     let text: String
     var symbol = "chevron.up.chevron.down"
 
@@ -683,27 +577,30 @@ private struct PillLabel: View {
 
 /// A sub-row whose whole width opens a menu of options (Time, Day), like the Access, Home and
 /// Accounts rows: the label on the left, the current value in a compact pill on the right.
-private struct CompactMenuRow<Option: Hashable & Identifiable>: View {
+struct CompactMenuRow<Option: Hashable & Identifiable>: View {
     let title: String
     let accessibilityTitle: String
     let identifier: String
     @Binding var selection: Option
     let options: [Option]
     let label: KeyPath<Option, String>
+    let indent: CGFloat
 
-    init(_ title: String, accessibilityTitle: String, identifier: String, selection: Binding<Option>, options: [Option], label: KeyPath<Option, String>) {
+    init(_ title: String, accessibilityTitle: String, identifier: String, selection: Binding<Option>, options: [Option],
+         label: KeyPath<Option, String>, indent: CGFloat = 41) {
         self.title = title
         self.accessibilityTitle = accessibilityTitle
         self.identifier = identifier
         self._selection = selection
         self.options = options
         self.label = label
+        self.indent = indent
     }
 
     var body: some View {
         // The visible row stays a plain SubSettingRow (so its list insets and its "Time"/"Day" text are
         // unchanged); a clear Menu laid over the whole row makes all of it the tap target.
-        SubSettingRow(title: title) {
+        SubSettingRow(title: title, indent: indent) {
             // The Menu below already reads the value out; don't read it twice.
             PillLabel(text: selection[keyPath: label]).accessibilityHidden(true)
         }
@@ -722,6 +619,46 @@ private struct CompactMenuRow<Option: Hashable & Identifiable>: View {
             .padding(.top, -4)
             .padding(.bottom, -6)
         }
+    }
+}
+
+/// A sub-row whose whole width opens the native time picker, in the iPhone's 12 or 24-hour format.
+struct TimeRow: View {
+    let title: String
+    let accessibilityTitle: String
+    let identifier: String
+    @Binding var time: ClockTime
+    @State private var isPicking = false
+
+    init(_ title: String, accessibilityTitle: String, identifier: String, time: Binding<ClockTime>) {
+        self.title = title
+        self.accessibilityTitle = accessibilityTitle
+        self.identifier = identifier
+        self._time = time
+    }
+
+    var body: some View {
+        Button { isPicking = true } label: {
+            SubSettingRow(title: title) {
+                PillLabel(text: time.label)
+                    .popover(isPresented: $isPicking) {
+                        DatePicker(accessibilityTitle, selection: Binding(
+                            get: { time.on(.now) ?? .now },
+                            set: { time = ClockTime($0) }
+                        ), displayedComponents: .hourAndMinute)
+                        .datePickerStyle(.wheel)
+                        .labelsHidden()
+                        .padding(.horizontal, 12)
+                        .presentationCompactAdaptation(.popover)
+                    }
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .subSettingInsets()
+        .accessibilityLabel(accessibilityTitle)
+        .accessibilityValue(time.label)
+        .accessibilityIdentifier(identifier)
     }
 }
 
@@ -767,12 +704,17 @@ struct SectionHeader: View {
 
 struct SectionFooter: View {
     let text: String
-    init(_ text: String) { self.text = text }
+    let color: Color
+
+    init(_ text: String, color: Color = .muted) {
+        self.text = text
+        self.color = color
+    }
 
     var body: some View {
         Text(text)
             .font(.caption)
-            .foregroundStyle(Color.muted)
+            .foregroundStyle(color)
     }
 }
 

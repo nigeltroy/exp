@@ -11,7 +11,7 @@ final class SettingsUITests: XCTestCase {
         continueAfterFailure = false
         app = XCUIApplication()
         // Skip onboarding: values in the argument domain win over what the app saved.
-        app.launchArguments += ["-onboarding.completed", "YES", "-uitest.notificationsGranted", "YES"]
+        app.launchArguments += ["-onboarding.completed", "YES"]
         // Photos starts unanswered on every run, so the photo tests see the same thing on any simulator.
         resetPhotosAuthorization(app)
         app.launch()
@@ -43,48 +43,6 @@ final class SettingsUITests: XCTestCase {
         // Leave without resetting.
         app.buttons["Cancel"].firstMatch.tapIfExists()
         if confirm.exists { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap() }
-    }
-
-    // MARK: Digest sub-rows
-
-    /// Time and Day are sub-settings: their controls must be visibly smaller than a main row.
-    func testDigestSubRowsAreCompact() throws {
-        ensureToggleOn(app.switches["Morning digest"])
-        ensureToggleOn(app.switches["Weekly digest"])
-
-        let time = app.buttons["settings.morningTime"]
-        let day = app.buttons["settings.weeklyDay"]
-        for _ in 0..<3 { app.swipeDown() }
-        scrollTo(app.staticTexts["Morning digest"])
-        XCTAssertTrue(time.waitForExistence(timeout: 3), "Morning Time dropdown missing while the digest is on")
-        scrollTo(day)
-        XCTAssertTrue(day.exists, "Weekly Day dropdown missing while the digest is on")
-        snapshot("Settings – digest sub-rows")
-
-        let mainRow = app.staticTexts["Morning digest"].frame
-        let timeLabel = app.staticTexts["Time"].frame
-        // The whole sub-row opens the menu (design: like Access, Home and Accounts), so the tap target
-        // spans the row and is a comfortable height, while staying shorter than a main row.
-        for (name, row) in [("Time", time), ("Day", day)] {
-            XCTAssertGreaterThan(row.frame.width, app.frame.width * 0.6, "\(name) row isn't the full-width tap target")
-            XCTAssertGreaterThanOrEqual(row.frame.height, 30, "\(name) row is only \(row.frame.height) pt tall")
-            XCTAssertLessThanOrEqual(row.frame.height, 50, "\(name) row is \(row.frame.height) pt tall")
-        }
-        XCTAssertLessThan(timeLabel.height, mainRow.height, "Sub-row label should be smaller than the row title")
-        XCTAssertEqual(timeLabel.minX, mainRow.minX, accuracy: 2, "Sub-row should line up with the row title above it")
-
-        // The rows below must not overlap the sub-row.
-        let weeklyTitle = app.staticTexts["Weekly digest"].frame
-        XCTAssertGreaterThan(weeklyTitle.minY, time.frame.maxY, "Weekly digest overlaps the Time sub-row")
-
-        // The menu opens and changes the value.
-        let target = (time.value as? String) == "9 AM" ? "10 AM" : "9 AM"
-        time.tap()
-        let option = app.buttons[target].firstMatch
-        XCTAssertTrue(option.waitForExistence(timeout: 3), "Time menu did not open")
-        snapshot("Settings – time menu")
-        option.tap()
-        XCTAssertEqual(time.value as? String, target)
     }
 
     // MARK: Photo access
@@ -188,19 +146,6 @@ final class SettingsUITests: XCTestCase {
             tries += 1
         }
         XCTAssertTrue(element.isHittable, "Could not scroll to \(element)", file: file, line: line)
-    }
-
-    /// Turns a Settings toggle on. Notifications are granted by `-uitest.notificationsGranted`, so no
-    /// iOS prompt appears; but a tap straight after scrolling can be dropped while the list settles,
-    /// so tap again (up to 3 times) until the switch reads on.
-    private func ensureToggleOn(_ toggle: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
-        scrollTo(toggle, file: file, line: line)
-        let isOn = NSPredicate(format: "value == '1'")
-        for _ in 0..<3 where (toggle.value as? String) != "1" {
-            toggle.switches.firstMatch.exists ? toggle.switches.firstMatch.tap() : toggle.tap()
-            _ = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: isOn, object: toggle)], timeout: 4)
-        }
-        XCTAssertEqual(toggle.value as? String, "1", "\(toggle) didn't turn on", file: file, line: line)
     }
 
     /// The frame of the popover or sheet that holds a confirmation button.

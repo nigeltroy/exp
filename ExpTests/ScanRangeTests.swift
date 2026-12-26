@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import Exp
 
-/// How far back: onboarding picks any range, Settings only goes further back.
+/// How far back: 6 months at first, and Settings only goes further back.
 @MainActor
 struct ScanRangeTests {
     private let now = ISO8601DateFormatter().date(from: "2026-12-22T12:00:00Z")!
@@ -51,9 +51,6 @@ struct ScanRangeTests {
     }
 
     @Test func titles() {
-        #expect(ScanRange.sixMonths.scanningTitle == "Scanning the last 6 months")
-        #expect(ScanRange.oneYear.scanningTitle == "Scanning the last year")
-        #expect(ScanRange.all.scanningTitle == "Scanning all your photos")
         #expect(ScanRange.oneYear.goBackTitle == "Go back 1 year")
     }
 

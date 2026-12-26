@@ -17,7 +17,7 @@
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>exp. reads your recent photos and screenshots locally to find experiences you want to remember.</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>
-	<string>exp. looks at your calendar to plan digests around your free time.</string>
+	<string>exp. checks where your plans are, to suggest saved places close by. Addresses are looked up with Apple Maps.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>exp. lets you know when you're near a place you saved.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>

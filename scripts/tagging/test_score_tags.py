@@ -61,7 +61,10 @@ class FilterTests(unittest.TestCase):
         app = s.PHOTO_FILTER.parents[2]
         views = "".join(p.read_text(encoding="utf-8") for folder in ("App", "Features", "Models") for p in (app / folder).rglob("*.swift"))
         self.assertEqual(FILTER.exp_tabs, re.findall(r'Tab\("([^"]+)"', views)[:3])
-        for phrase in FILTER.exp_phrases + ["What it is", "Found"]:
+        # On a screen the app no longer has, but older screenshots of it are still in people's libraries.
+        retired = ["Your experiences will pop up on the map", "Go to my map"]
+        self.assertLessEqual(set(retired), set(FILTER.exp_phrases))
+        for phrase in [p for p in FILTER.exp_phrases if p not in retired] + ["What it is", "Found"]:
             with self.subTest(phrase):
                 self.assertTrue(phrase in views)
 

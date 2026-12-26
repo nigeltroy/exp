@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The three photo access levels, asked every time Photos is turned on (Settings or onboarding)
+/// The three photo access levels, asked every time Photos is turned on in Settings
 /// once iOS has already been answered. iOS only shows its own prompt once per install, and an app
 /// can't lower or raise its own access: moving between levels iOS controls happens in iOS Settings,
 /// which this sheet opens for you.

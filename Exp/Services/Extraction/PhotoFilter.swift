@@ -23,9 +23,11 @@ nonisolated enum PhotoFilter {
 
     /// exp.'s own screens are never read, or the places on them would be saved again. A picture shows one when it has
     /// any of these phrases, its tab bar, its wordmark or a find's page. All compared as `letters`.
+    /// "Your experiences will pop up" and "Go to my map" are from the onboarding before Dec 26: old screenshots still have them.
     static let expPhrases = ["Delete experience", "Search your experiences", "experiences in this photo", "Also in this photo", "Not a place or event",
                              "Not a film or show",
                              "Your experiences will pop up on the map", "Go to my map",
+                             "events and films in your photos and screenshots", "Photos are read and saved here",
                              "Words exp. read", "Add one exp. missed"]
     static let expTabs = ["Map", "To-do", "Settings"]
 

@@ -24,6 +24,9 @@ struct ExpApp: App {
         CategoryMove.runOnce(in: container.mainContext)
         let model = AppModel(container: container)
         _model = State(initialValue: model)
+        // Here, not in a view: iOS starts exp. with no window when the iPhone nears a watched place.
+        model.nearby.start()
+        AppDelegate.onNotificationTap = { [weak model] in model?.openNotification(experienceID: $0) }
 
         AppAppearance.configure()
         BackgroundWork.register(
@@ -48,8 +51,11 @@ struct ExpApp: App {
     }
 }
 
-/// Shows nudges and digests while exp. is open.
+/// Shows notifications while exp. is open, and opens what a tapped one names.
 final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
+    /// Set in `ExpApp.init`, before iOS can deliver a tap.
+    static var onNotificationTap: ((UUID?) -> Void)?
+
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
         return true
@@ -60,5 +66,14 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
         [.banner, .list, .sound]
+    }
+
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        didReceive response: UNNotificationResponse
+    ) async {
+        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier else { return }
+        let id = (response.notification.request.content.userInfo[NotificationSender.experienceKey] as? String).flatMap(UUID.init(uuidString:))
+        await MainActor.run { Self.onNotificationTap?(id) }
     }
 }

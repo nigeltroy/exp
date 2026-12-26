@@ -25,6 +25,12 @@ final class AppModel {
     @ObservationIgnored let pipeline: ExperiencePipeline
     @ObservationIgnored let nearby = NearbyMonitor()
     @ObservationIgnored private var isImportingShares = false
+    @ObservationIgnored private var planTask: Task<Void, Never>?
+    @ObservationIgnored private var planVersion = 0
+
+    var selectedTab: AppTab = .map
+    /// What To-do has pushed. Tapping a notification sets it.
+    var todoPath: [Experience] = []
 
     /// Shared items waiting to be read (shown on the Map card while > 0).
     private(set) var importingCount = 0
@@ -130,7 +136,10 @@ final class AppModel {
             Task { await self.refreshPlans() }
         }
         #endif
-        nearby.onFirstNudgeDue = { [weak self] in self?.askForAlwaysIfDue() }
+        nearby.onArrival = { [weak self] id in
+            guard let self else { return }
+            Task { await self.arrived(at: id) }
+        }
     }
 
     private static var askInterpreter: any AskInterpreter {
@@ -155,7 +164,8 @@ final class AppModel {
         if UserDefaults.standard.bool(forKey: "uitest.seedTagging") { tagging.seedForUITests() }
         #endif
         await permissions.refresh()
-        await nearby.start()
+        // Before shared items are read, which can take a while: clears what an older version left planned.
+        await refreshPlans()
         if preferences.hasCompletedOnboarding {
             scanner.start()
             location.startUpdating()
@@ -167,6 +177,7 @@ final class AppModel {
 
     func sceneDidBecomeActive() async {
         await permissions.refresh()
+        location.refresh()
         if preferences.hasCompletedOnboarding { scanner.start() }
         await importSharedItems()
         await refreshPlans()
@@ -176,8 +187,9 @@ final class AppModel {
         if scanner.isScanning || scanner.phase == .idle { BackgroundWork.scheduleScan() }
     }
 
-    /// Ends onboarding and lands on the Map tab.
+    /// Ends onboarding and lands on the Map tab. Photos are read from the last 6 months, counted from now.
     func completeOnboarding() {
+        preferences.chooseScanRange(.default)
         preferences.hasCompletedOnboarding = true
         scanner.start()
         location.startUpdating()
@@ -218,18 +230,22 @@ final class AppModel {
         let center = UNUserNotificationCenter.current()
         center.removeAllPendingNotificationRequests()
         center.removeAllDeliveredNotifications()
-        await nearby.update(targets: [], near: nil, enabled: false)
+        nearby.watch([], radius: 0)
+        todoPath = []
+        selectedTab = .map
         location.stopUpdating()
         preferences.resetToDefaults()
         // iOS keeps its permissions after a reset (only deleting the app clears them), so start
-        // every source off: onboarding then asks for each access level again instead of
+        // every source off: onboarding turns Photos on, and Settings the rest, instead of
         // silently reusing the old answer.
         preferences.photosEnabled = false
         preferences.calendarEnabled = false
         preferences.googleCalendarEnabled = false
-        preferences.nearbyNudgesEnabled = false
         scanner.refreshFailedCount()
         refreshFailedShares()
+        // Waits for a plan already running, which may have read what was deleted, then clears what it left.
+        await refreshPlans()
+        for key in [Self.nudgeLogKey, PlaceLookups.key] { UserDefaults.standard.removeObject(forKey: key) }
     }
 
     /// After Home is set: tries again to place experiences that have no coordinates, searching around home.
@@ -253,47 +269,108 @@ final class AppModel {
         await refreshPlans()
     }
 
-    // MARK: Digests and nudges
+    // MARK: Notifications
 
-    /// Re-plans the digest notifications and the nearby regions from the current experiences.
-    func refreshPlans() async {
-        let context = container.mainContext
-        let open = (try? context.fetch(FetchDescriptor<Experience>(predicate: #Predicate<Experience> { !$0.isDone }))) ?? []
+    private static let nudgeLogKey = "nudges.log"
 
-        await DigestScheduler.reschedule(
-            preferences: preferences,
-            items: open.map { DigestScheduler.Item(name: $0.name, eventDate: $0.datedEvent) },
-            notificationsGranted: permissions.notifications == .granted,
-            eventStore: CalendarSources.calendars(
-                in: permissions.eventStore,
-                apple: preferences.calendarEnabled,
-                google: preferences.googleCalendarEnabled,
-                googleAccountIDs: Set(preferences.googleAccountIDs)
-            ).map { (permissions.eventStore, $0) }
-        )
-
-        let targets = open.compactMap { experience -> NearbyMonitor.Target? in
-            guard let coordinate = experience.mapCoordinate else { return nil }
-            return NearbyMonitor.Target(
-                id: experience.id.uuidString,
-                name: experience.name,
-                summary: experience.summary,
-                verb: experience.source.verb,
-                openingHours: experience.openingHours,
-                latitude: coordinate.latitude,
-                longitude: coordinate.longitude
-            )
-        }
-        let enabled = preferences.nearbyNudgesEnabled
-            && location.access.isAuthorized
-            && permissions.notifications == .granted
-        await nearby.update(targets: targets, near: location.lastLocation, enabled: enabled)
+    private var nudgeLog: NudgeLog {
+        get { UserDefaults.standard.decoded(forKey: Self.nudgeLogKey) ?? NudgeLog() }
+        set { UserDefaults.standard.encode(newValue, forKey: Self.nudgeLogKey) }
     }
 
-    private func askForAlwaysIfDue() {
-        guard location.access == .whenInUse, !preferences.hasAskedForAlwaysLocation else { return }
-        preferences.hasAskedForAlwaysLocation = true
-        location.requestAlways()
+    /// A calendar is on under Sources, and iOS lets exp. read it.
+    var hasCalendarSource: Bool {
+        permissions.calendar == .granted
+            && (preferences.calendarEnabled || (preferences.googleCalendarEnabled && !preferences.googleAccountIDs.isEmpty))
+    }
+
+    /// The notifications that are really on, given what iOS allows.
+    var activeNotifications: ActiveNotifications {
+        ActiveNotifications(preferences.notifications, notifications: permissions.notifications, location: location.access,
+                            hasCalendar: hasCalendarSource)
+    }
+
+    /// Plans the digests and the watched places again. Call when experiences, settings or calendars change. Runs one
+    /// at a time, and one that a newer call has overtaken does nothing.
+    func refreshPlans() async {
+        planVersion += 1
+        let version = planVersion
+        let previous = planTask
+        let task = Task {
+            await previous?.value
+            guard version == planVersion else { return }
+            await plan()
+        }
+        planTask = task
+        await task.value
+    }
+
+    private func plan() async {
+        // iOS may have started exp. in the background, where nothing has read these yet.
+        await permissions.refresh()
+        location.refresh()
+        nearby.start()
+        let context = container.mainContext
+        let open = (try? context.fetch(FetchDescriptor<Experience>(predicate: #Predicate<Experience> { !$0.isDone }))) ?? []
+        let now = Date.now
+        let settings = preferences.notifications
+        let active = activeNotifications
+        let here = NearbyRules.newest(location.lastLocation, nearby.lastKnownLocation)
+
+        let watched = active.nearby && !location.isApproximate
+            ? NearbyRules.watched(open.compactMap(\.nearbyPlace), near: here, current: nearby.watchedIDs, settings: settings,
+                                  log: nudgeLog, now: now)
+            : []
+        nearby.watch(watched, radius: settings.nearby.distance.meters)
+
+        var digests = DigestPlanner(settings: settings, active: active, items: open.map(DigestPlanner.Item.init), plans: [])
+        if active.anyDigest, active.plans, let calendars = CalendarSources.calendars(
+            in: permissions.eventStore,
+            apple: preferences.calendarEnabled,
+            google: preferences.googleCalendarEnabled,
+            googleAccountIDs: Set(preferences.googleAccountIDs)
+        ) {
+            digests.plans = await CalendarPlans.load(from: permissions.eventStore, calendars: calendars, start: now,
+                                                     end: digests.horizon(now: now), near: here,
+                                                     home: preferences.homeLocation?.location)
+        }
+        await NotificationSender.replacePending(prefixes: [DigestPlanner.morningPrefix, DigestPlanner.weeklyPrefix],
+                                                with: digests.notifications(now: now))
+    }
+
+    /// iOS says the iPhone is near a watched place. Everything is checked again: the place may be done or deleted, or the
+    /// settings changed, since it was watched.
+    private func arrived(at id: UUID) async {
+        await permissions.refresh()
+        location.refresh()
+        let now = Date.now
+        let settings = preferences.notifications
+        guard activeNotifications.nearby, let experience = experience(id), let place = experience.nearbyPlace,
+              NearbyRules.shouldNudge(place, settings: settings, log: nudgeLog, now: now)
+        else { return }
+        nudgeLog.note(id, at: now)
+        await NotificationSender.sendNow(PlannedNotification(
+            identifier: "nearby.\(id.uuidString)",
+            title: "Nearby",
+            body: NearbyRules.body(name: experience.name, summary: experience.summary, category: experience.category,
+                                   verb: experience.source.verb, openingHours: experience.openingHours),
+            date: now,
+            experienceID: id
+        ))
+        // It's quiet for 30 days now, so another place can be watched instead.
+        await refreshPlans()
+    }
+
+    private func experience(_ id: UUID) -> Experience? {
+        try? container.mainContext.fetch(FetchDescriptor<Experience>(predicate: #Predicate<Experience> { $0.id == id })).first
+    }
+
+    /// A tapped notification: the experience it names, or To-do when it names several or that one is gone.
+    func openNotification(experienceID: UUID?) {
+        guard preferences.hasCompletedOnboarding else { return }
+        UIApplication.shared.dismissSheets()
+        selectedTab = .todo
+        todoPath = experienceID.flatMap(experience).map { [$0] } ?? []
     }
 
     // MARK: Share extension inbox

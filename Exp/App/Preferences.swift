@@ -2,52 +2,6 @@ import CoreLocation
 import Foundation
 import Observation
 
-/// Morning digest time, 7 to 10 AM.
-nonisolated enum DigestHour: Int, CaseIterable, Identifiable, Codable, Sendable {
-    case seven = 7, eight = 8, nine = 9, ten = 10
-
-    var id: Int { rawValue }
-    /// "8 AM"
-    var label: String { "\(rawValue) AM" }
-    /// "8:00 AM", as shown on the sample notification.
-    var clockLabel: String { "\(rawValue):00 AM" }
-}
-
-/// Weekly digest day.
-nonisolated enum DigestDay: String, CaseIterable, Identifiable, Codable, Sendable {
-    case friday, saturday, sunday, monday
-
-    var id: String { rawValue }
-
-    var shortLabel: String {
-        switch self {
-        case .friday: "Fri"
-        case .saturday: "Sat"
-        case .sunday: "Sun"
-        case .monday: "Mon"
-        }
-    }
-
-    var fullLabel: String {
-        switch self {
-        case .friday: "Friday"
-        case .saturday: "Saturday"
-        case .sunday: "Sunday"
-        case .monday: "Monday"
-        }
-    }
-
-    /// `Calendar` weekday number (Sunday = 1).
-    var weekday: Int {
-        switch self {
-        case .sunday: 1
-        case .monday: 2
-        case .friday: 6
-        case .saturday: 7
-        }
-    }
-}
-
 /// Who reads photos. Apple runs on device; the others need the user's own API key.
 nonisolated enum AIProvider: String, CaseIterable, Identifiable, Codable, Sendable {
     case apple, claude, gemini, openai
@@ -82,14 +36,11 @@ final class Preferences {
     var googleCalendarEnabled: Bool { didSet { defaults.set(googleCalendarEnabled, forKey: Key.googleCalendar) } }
     /// The iOS calendar accounts (EKSource identifiers) the user marked as Google.
     var googleAccountIDs: [String] { didSet { defaults.set(googleAccountIDs, forKey: Key.googleAccounts) } }
-    var morningDigestEnabled: Bool { didSet { defaults.set(morningDigestEnabled, forKey: Key.morningEnabled) } }
-    var morningHour: DigestHour { didSet { defaults.set(morningHour.rawValue, forKey: Key.morningHour) } }
-    var weeklyDigestEnabled: Bool { didSet { defaults.set(weeklyDigestEnabled, forKey: Key.weeklyEnabled) } }
-    var weeklyDay: DigestDay { didSet { defaults.set(weeklyDay.rawValue, forKey: Key.weeklyDay) } }
-    var nearbyNudgesEnabled: Bool { didSet { defaults.set(nearbyNudgesEnabled, forKey: Key.nearby) } }
+    /// Settings › Notifications. Everything starts off, for people updating too.
+    var notifications: NotificationSettings {
+        didSet { defaults.encode(notifications, forKey: Key.notifications) }
+    }
     var aiProvider: AIProvider { didSet { defaults.set(aiProvider.rawValue, forKey: Key.provider) } }
-    /// Set once exp. has asked for Always location (the first time a nudge was due).
-    var hasAskedForAlwaysLocation: Bool { didSet { defaults.set(hasAskedForAlwaysLocation, forKey: Key.askedAlways) } }
     /// Where the person lives. Places in photos with no location (and none borrowed from photos taken
     /// around the same time) are looked up around here before falling back to text alone.
     /// To-do's "Past" filter, which every tab follows: dated experiences whose day has gone by. Off by default.
@@ -105,11 +56,6 @@ final class Preferences {
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         defaults.register(defaults: [
-            Key.morningEnabled: true,
-            Key.morningHour: DigestHour.eight.rawValue,
-            Key.weeklyEnabled: true,
-            Key.weeklyDay: DigestDay.sunday.rawValue,
-            Key.nearby: true,
             Key.photos: true,
             Key.provider: AIProvider.apple.rawValue
         ])
@@ -118,17 +64,13 @@ final class Preferences {
         calendarEnabled = false
         googleCalendarEnabled = false
         googleAccountIDs = []
-        morningDigestEnabled = true
-        morningHour = .eight
-        weeklyDigestEnabled = true
-        weeklyDay = .sunday
-        nearbyNudgesEnabled = true
+        notifications = NotificationSettings()
         aiProvider = .apple
-        hasAskedForAlwaysLocation = false
         homeLocation = nil
         showPastEvents = false
         scanRange = .default
         scanStartDate = ScanRange.default.startDate()
+        for key in Key.replaced { defaults.removeObject(forKey: key) }
         load()
     }
 
@@ -139,13 +81,8 @@ final class Preferences {
         calendarEnabled = defaults.bool(forKey: Key.calendar)
         googleCalendarEnabled = defaults.bool(forKey: Key.googleCalendar)
         googleAccountIDs = defaults.stringArray(forKey: Key.googleAccounts) ?? []
-        morningDigestEnabled = defaults.bool(forKey: Key.morningEnabled)
-        morningHour = DigestHour(rawValue: defaults.integer(forKey: Key.morningHour)) ?? .eight
-        weeklyDigestEnabled = defaults.bool(forKey: Key.weeklyEnabled)
-        weeklyDay = DigestDay(rawValue: defaults.string(forKey: Key.weeklyDay) ?? "") ?? .sunday
-        nearbyNudgesEnabled = defaults.bool(forKey: Key.nearby)
+        notifications = defaults.decoded(forKey: Key.notifications) ?? NotificationSettings()
         aiProvider = AIProvider(rawValue: defaults.string(forKey: Key.provider) ?? "") ?? .apple
-        hasAskedForAlwaysLocation = defaults.bool(forKey: Key.askedAlways)
         showPastEvents = defaults.bool(forKey: Key.showPast)
         // Before this setting, exp. read the past year.
         scanRange = ScanRange(rawValue: defaults.string(forKey: Key.scanRange) ?? "")
@@ -154,7 +91,7 @@ final class Preferences {
         homeLocation = defaults.data(forKey: Key.home).flatMap { try? JSONDecoder().decode(HomeLocation.self, from: $0) }
     }
 
-    /// Onboarding: any range, counted from today.
+    /// Any range, counted from today. Onboarding sets the default one.
     func chooseScanRange(_ range: ScanRange, now: Date = .now) {
         scanRange = range
         scanStartDate = range.startDate(from: now)
@@ -179,21 +116,20 @@ final class Preferences {
         static let calendar = "sources.calendar"
         static let googleCalendar = "sources.googleCalendar"
         static let googleAccounts = "sources.googleCalendar.accounts"
-        static let morningEnabled = "digest.morning.enabled"
-        static let morningHour = "digest.morning.hour"
-        static let weeklyEnabled = "digest.weekly.enabled"
-        static let weeklyDay = "digest.weekly.day"
-        static let nearby = "nudges.nearby.enabled"
+        static let notifications = "notifications.settings"
         static let provider = "ai.provider"
-        static let askedAlways = "location.askedAlways"
         static let home = "location.home"
         static let showPast = "filter.showPast"
         static let scanRange = "scan.range"
         static let scanStart = "scan.startDate"
 
-        static let all = [onboarding, photos, calendar, googleCalendar, googleAccounts, morningEnabled, morningHour,
-                          weeklyEnabled, weeklyDay, nearby, provider, askedAlways, home, showPast,
+        static let all = [onboarding, photos, calendar, googleCalendar, googleAccounts, notifications, provider, home, showPast,
                           scanRange, scanStart]
+
+        /// From when digests and nudges were on unless turned off. A stored "on" can't be told from the default, so
+        /// none of them carries over.
+        static let replaced = ["digest.morning.enabled", "digest.morning.hour", "digest.weekly.enabled", "digest.weekly.day",
+                               "nudges.nearby.enabled", "location.askedAlways"]
     }
 }
 

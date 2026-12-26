@@ -1,105 +1,71 @@
 import Foundation
 import CoreLocation
-import UserNotifications
 
-/// Watches circles around the closest saved experiences and posts a nudge on arrival.
+/// Has iOS watch circles around saved places, and reports each arrival. `NearbyRules` decides which places, and
+/// whether an arrival nudges.
 /// Uses CLLocationManager region monitoring: `CLMonitor.init` hits an internal CoreLocation
 /// assertion on iOS 27 (crash at launch), so the older, stable API is used instead.
-/// iOS relaunches the app for region events, so the monitor is re-created at every launch.
+/// iOS relaunches the app in the background for an arrival, with no window, so `start()` runs in `ExpApp.init`.
 @MainActor
 final class NearbyMonitor: NSObject, CLLocationManagerDelegate {
     nonisolated static let regionPrefix = "exp.nearby."
-    /// iOS allows 20 monitored regions per app.
-    static let maxRegions = 20
-    static let radius: CLLocationDistance = 150
-
-    struct Target: Sendable, Hashable {
-        var id: String
-        var name: String
-        var summary: String
-        var verb: String
-        var openingHours: String?
-        var latitude: Double
-        var longitude: Double
-
-        var location: CLLocation { CLLocation(latitude: latitude, longitude: longitude) }
-    }
 
     private var manager: CLLocationManager?
-    private var targets: [String: Target] = [:]
-    /// Arrivals delivered before the targets were loaded (relaunch for a region event).
-    private var pendingArrivals: [String] = []
-    /// Called the first time a nudge is due while exp. only has When In Use access.
-    var onFirstNudgeDue: (() -> Void)?
+    var onArrival: ((UUID) -> Void)?
 
-    /// Creates the location manager and starts listening. Call at launch.
-    func start() async {
+    /// Starts listening for arrivals. Never shows a prompt.
+    func start() {
         guard manager == nil else { return }
         let manager = CLLocationManager()
         manager.delegate = self
         self.manager = manager
     }
 
-    /// Replaces the watched regions with the closest `maxRegions` targets.
-    func update(targets all: [Target], near location: CLLocation?, enabled: Bool) async {
+    /// Where iOS last saw the iPhone, also when exp. was only just launched in the background.
+    var lastKnownLocation: CLLocation? { manager?.location }
+
+    var watchedIDs: Set<UUID> { Set(watchedRegions.compactMap { Self.placeID($0) }) }
+
+    private var watchedRegions: [CLRegion] {
+        manager?.monitoredRegions.filter { $0.identifier.hasPrefix(Self.regionPrefix) } ?? []
+    }
+
+    /// Watches exactly these places, `radius` metres around each. Ones already watched the same way are left alone.
+    func watch(_ places: [NearbyRules.Place], radius: CLLocationDistance) {
         guard let manager else { return }
-        let chosen: [Target]
-        if enabled, CLLocationManager.isMonitoringAvailable(for: CLCircularRegion.self) {
-            let sorted = location.map { here in all.sorted { $0.location.distance(from: here) < $1.location.distance(from: here) } } ?? all
-            chosen = Array(sorted.prefix(Self.maxRegions))
-        } else {
-            chosen = []
+        var wanted: [String: CLCircularRegion] = [:]
+        if CLLocationManager.isMonitoringAvailable(for: CLCircularRegion.self) {
+            for place in places {
+                let region = CLCircularRegion(center: place.location.coordinate,
+                                              radius: min(radius, manager.maximumRegionMonitoringDistance),
+                                              identifier: Self.regionPrefix + place.id.uuidString)
+                region.notifyOnEntry = true
+                region.notifyOnExit = false
+                wanted[region.identifier] = region
+            }
         }
-        targets = Dictionary(uniqueKeysWithValues: chosen.map { ($0.id, $0) })
+        for region in watchedRegions {
+            if let new = wanted[region.identifier], let old = region as? CLCircularRegion, old.radius == new.radius,
+               old.center.latitude == new.center.latitude, old.center.longitude == new.center.longitude {
+                wanted[region.identifier] = nil
+            } else {
+                manager.stopMonitoring(for: region)
+            }
+        }
+        for region in wanted.values { manager.startMonitoring(for: region) }
+    }
 
-        let wanted = Set(chosen.map(\.id))
-        let ours = manager.monitoredRegions.filter { $0.identifier.hasPrefix(Self.regionPrefix) }
-        var current = Set<String>()
-        for region in ours {
-            let id = String(region.identifier.dropFirst(Self.regionPrefix.count))
-            if wanted.contains(id) { current.insert(id) } else { manager.stopMonitoring(for: region) }
-        }
-        for target in chosen where !current.contains(target.id) {
-            let region = CLCircularRegion(
-                center: CLLocationCoordinate2D(latitude: target.latitude, longitude: target.longitude),
-                radius: min(Self.radius, manager.maximumRegionMonitoringDistance),
-                identifier: Self.regionPrefix + target.id
-            )
-            region.notifyOnEntry = true
-            region.notifyOnExit = false
-            manager.startMonitoring(for: region)
-        }
-
-        let pending = pendingArrivals
-        pendingArrivals = []
-        for id in pending { handleArrival(identifier: id) }
+    nonisolated private static func placeID(_ region: CLRegion) -> UUID? {
+        guard region.identifier.hasPrefix(regionPrefix) else { return nil }
+        return UUID(uuidString: String(region.identifier.dropFirst(regionPrefix.count)))
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didEnterRegion region: CLRegion) {
-        let identifier = region.identifier
-        guard identifier.hasPrefix(Self.regionPrefix) else { return }
-        let id = String(identifier.dropFirst(Self.regionPrefix.count))
-        Task { @MainActor in
-            if self.targets.isEmpty { self.pendingArrivals.append(id) } else { self.handleArrival(identifier: id) }
-        }
+        guard let id = Self.placeID(region) else { return }
+        Task { @MainActor in self.onArrival?(id) }
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, monitoringDidFailFor region: CLRegion?, withError error: any Error) {
         // A region that can't be monitored is skipped; the rest keep working.
-    }
-
-    private func handleArrival(identifier: String) {
-        guard let target = targets[identifier] else { return }
-        let content = UNMutableNotificationContent()
-        content.title = "Nearby"
-        var body = "You're close to the \(target.summary.lowercased()) you \(target.verb): \(target.name)."
-        if let hours = target.openingHours { body += " \(hours)." }
-        content.body = body
-        content.sound = .default
-        content.threadIdentifier = "nearby"
-        content.userInfo = ["experienceID": target.id]
-        let request = UNNotificationRequest(identifier: "nearby.\(identifier).\(Int(Date.now.timeIntervalSince1970))", content: content, trigger: nil)
-        UNUserNotificationCenter.current().add(request)
-        onFirstNudgeDue?()
     }
 }

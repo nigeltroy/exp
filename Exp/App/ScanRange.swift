@@ -1,24 +1,12 @@
 import Foundation
 
-/// How far back exp. reads photos, chosen in onboarding and later in Settings (only further back).
+/// How far back exp. reads photos, 6 months at first, and further back from Settings.
 nonisolated enum ScanRange: String, CaseIterable, Identifiable, Codable, Sendable, Comparable {
     case oneMonth, threeMonths, sixMonths, oneYear, twoYears, all
 
     var id: String { rawValue }
 
     static let `default` = ScanRange.sixMonths
-
-    /// Segmented control: "1 mo" … "All".
-    var shortLabel: String {
-        switch self {
-        case .oneMonth: "1 mo"
-        case .threeMonths: "3 mo"
-        case .sixMonths: "6 mo"
-        case .oneYear: "1 yr"
-        case .twoYears: "2 yr"
-        case .all: "All"
-        }
-    }
 
     /// Settings rows and VoiceOver: "1 month" … "All photos".
     var label: String {
@@ -42,11 +30,6 @@ nonisolated enum ScanRange: String, CaseIterable, Identifiable, Codable, Sendabl
         case .twoYears: "2 years"
         case .all: nil
         }
-    }
-
-    /// You're set: "Scanning the last 6 months", "Scanning all your photos".
-    var scanningTitle: String {
-        phrase.map { "Scanning the last \($0)" } ?? "Scanning all your photos"
     }
 
     /// Alert title and button: "Go back 1 year", "Go back to all photos".

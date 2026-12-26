@@ -1,8 +1,7 @@
 import XCTest
 
 /// On "Selected photos" (iOS Limited access) exp. never asks for more photos on its own.
-/// The limited-library picker opens only from the explicit "Change selected photos" row, and
-/// "You're set" has no selected-photos card.
+/// The limited-library picker opens only from the explicit "Change selected photos" row.
 ///
 /// The Simulator can't be put on Limited access, so `-uitest.photoAccess limited` makes exp. behave
 /// as if it were, and the picker is replaced by an alert titled "uitest.limitedPicker".
@@ -49,23 +48,6 @@ final class LimitedPhotoAccessUITests: XCTestCase {
         // Choosing another level hides the row.
         app.buttons["photoAccess.full"].tap()
         XCTAssertTrue(change.waitForNonExistence(timeout: 2), "Change selected photos shown while Full access is chosen")
-    }
-
-    func testYoureSetHasNoSelectedPhotosCard() throws {
-        let app = XCUIApplication()
-        app.launchArguments += ["-onboarding.completed", "NO", "-uitest.onboardingStep", "6",
-                                "-uitest.photoAccess", "limited"]
-        app.launch()
-        XCTAssertTrue(app.buttons["Go to my map"].waitForExistence(timeout: 5))
-        sleep(1)
-        snapshot("You're set – selected photos")
-
-        let reading = NSPredicate(format: "label CONTAINS 'Reading the'")
-        XCTAssertEqual(app.staticTexts.matching(reading).count, 0, "You're set still shows the selected-photos card")
-        let newOnes = NSPredicate(format: "label CONTAINS 'New ones only come in'")
-        XCTAssertEqual(app.staticTexts.matching(newOnes).count, 0, "You're set still shows the selected-photos lede")
-        let lede = NSPredicate(format: "label BEGINSWITH 'Your experiences will pop up on the map'")
-        XCTAssertEqual(app.staticTexts.matching(lede).count, 1, "You're set lede is not the full-access text")
     }
 
     private func snapshot(_ name: String) {

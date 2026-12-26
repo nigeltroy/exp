@@ -1,20 +1,12 @@
 import XCTest
 
 /// Photo tagging with the simulator's own photos, seeded in every stage (`-uitest.seedTagging`). Needs real full
-/// access, granted through onboarding's Photos card. Screens for the PR.
+/// access, granted through onboarding. Screens for the PR.
 final class PhotoTaggingUITests: XCTestCase {
     override func setUpWithError() throws { continueAfterFailure = false }
 
     private func launch(tagging: Bool = true, arguments: [String] = []) -> XCUIApplication {
-        let setup = XCUIApplication()
-        setup.launchArguments += ["-onboarding.completed", "NO", "-uitest.onboardingStep", "3", "-sources.photos", "NO"]
-        resetPhotosAuthorization(setup)
-        setup.launch()
-        let photos = setup.buttons.containing(NSPredicate(format: "label BEGINSWITH 'Photos'")).firstMatch
-        XCTAssertTrue(photos.waitForExistence(timeout: 5), "No Photos card")
-        photos.tap()
-        allowFullPhotoAccess()
-        setup.terminate()
+        grantFullPhotoAccess()
 
         // Photos stays off in exp., so nothing is scanned.
         let app = XCUIApplication()
