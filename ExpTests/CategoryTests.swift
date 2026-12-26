@@ -110,6 +110,11 @@ struct NewCategoryTests {
         #expect(notice(.shop, at: place).sentence == "It was already on your map.")
     }
 
+    /// A screenshot of a film's report sheet, whose first reason isn't the one places have.
+    @Test func aFilmsReportSheetIsRecognisedAsExp() {
+        #expect(PhotoFilter.showsExp(["The Last Lighthouse", ReportReason.notPlace.title(for: .film)], isScreenshot: true))
+    }
+
     @Test func theInstructionsNameTheNewCategories() {
         #expect(ExtractedExperience.categories.count == 18)
         #expect(ExtractionPrompt.instructions.contains("the category film."))
