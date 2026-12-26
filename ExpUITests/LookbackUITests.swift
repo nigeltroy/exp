@@ -3,17 +3,8 @@ import XCTest
 /// Settings › How far back, with full photo access: the list and the confirmation alert. Screens for the PR.
 final class LookbackUITests: XCTestCase {
     func testHowFarBackListAndConfirmation() throws {
-        // Real full access, so the photo counts load: grant it from onboarding's Photos card.
-        let setup = XCUIApplication()
-        setup.launchArguments += ["-onboarding.completed", "NO", "-uitest.onboardingStep", "3", "-sources.photos", "NO"]
-        resetPhotosAuthorization(setup)
-        setup.launch()
-        let photos = setup.buttons.containing(NSPredicate(format: "label BEGINSWITH 'Photos'")).firstMatch
-        XCTAssertTrue(photos.waitForExistence(timeout: 5), "No Photos card")
-        photos.tap()
-        allowFullPhotoAccess()
-        XCTAssertTrue(setup.buttons["lookback.sixMonths"].waitForExistence(timeout: 3))
-        setup.terminate()
+        // Real full access, so the photo counts load: grant it through onboarding.
+        grantFullPhotoAccess()
 
         let app = XCUIApplication()
         app.launchArguments += ["-onboarding.completed", "YES", "-sources.photos", "YES"]

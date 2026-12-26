@@ -289,6 +289,17 @@ nonisolated enum PlaceResolver {
         return await searchAddress(address, around: nil)
     }
 
+    /// Where a calendar event's address is: the venue it starts with, else the street address, near `anchor` first and then
+    /// anywhere. At most 3 searches, as Apple limits how many an app makes a minute. Nil when nothing matches; throws when
+    /// Apple Maps couldn't be asked.
+    static func find(address: String, near anchor: CLLocation?) async throws -> CLLocationCoordinate2D? {
+        let venue = venueName(in: address)
+        let venues = try await results(address, types: .pointOfInterest, around: anchor)
+        if let match = venues.first(where: { NameMatch.isSameName($0.name ?? "", venue) }) { return match.location.coordinate }
+        if let anchor, let match = try await results(address, types: .address, around: anchor).first { return match.location.coordinate }
+        return try await results(address, types: .address, around: nil).first?.location.coordinate
+    }
+
     /// The venue in an address as read: the part before the first comma.
     static func venueName(in address: String) -> String {
         address.split(separator: ",", maxSplits: 1).first.map { $0.trimmingCharacters(in: .whitespaces) } ?? address
@@ -320,6 +331,11 @@ nonisolated enum PlaceResolver {
     }
 
     private static func search(_ query: String, types: MKLocalSearch.ResultType, around location: CLLocation?) async -> [MKMapItem] {
+        (try? await results(query, types: types, around: location)) ?? []
+    }
+
+    /// Throws when the search itself failed (offline, too many searches); finding nothing is an empty list.
+    private static func results(_ query: String, types: MKLocalSearch.ResultType, around location: CLLocation?) async throws -> [MKMapItem] {
         let request = MKLocalSearch.Request()
         request.naturalLanguageQuery = query
         request.resultTypes = types
@@ -329,7 +345,12 @@ nonisolated enum PlaceResolver {
             // The whole world, so MapKit doesn't lean towards where the phone is now.
             request.region = MKCoordinateRegion(.world)
         }
-        let items = (try? await MKLocalSearch(request: request).start().mapItems) ?? []
+        let items: [MKMapItem]
+        do {
+            items = try await MKLocalSearch(request: request).start().mapItems
+        } catch let error as MKError where error.code == .placemarkNotFound {
+            return []
+        }
         guard let location else { return items }
         // Too far from where the photo was taken to be the same place.
         return items.filter { $0.location.distance(from: location) <= 50_000 }

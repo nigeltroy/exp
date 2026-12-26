@@ -2,7 +2,7 @@ import SwiftUI
 
 // MARK: - Buttons
 
-/// 56 pt fully rounded button. Cobalt fill by default; inverted (white fill) on the cobalt Welcome and You're set screens.
+/// 56 pt fully rounded button. Cobalt fill by default; inverted (white fill) on the cobalt Welcome screen.
 struct PrimaryButtonStyle: ButtonStyle {
     var inverted = false
 
@@ -19,7 +19,7 @@ struct PrimaryButtonStyle: ButtonStyle {
     }
 }
 
-/// "Not now": 44 pt tall text button in slate.
+/// 44 pt tall text button in slate.
 struct SecondaryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -59,22 +59,6 @@ struct IconTile: View {
                 Image(systemName: systemImage)
                     .font(.system(size: glyphSize, weight: .semibold))
                     .foregroundStyle(foreground)
-            }
-            .accessibilityHidden(true)
-    }
-}
-
-/// The app icon in miniature: cobalt rounded square with the "exp." wordmark.
-struct AppBadge: View {
-    var size: CGFloat = 34
-    var cornerRadius: CGFloat = 9
-
-    var body: some View {
-        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-            .fill(Color.cobalt)
-            .frame(width: size, height: size)
-            .overlay {
-                Wordmark(size: size * 0.38)
             }
             .accessibilityHidden(true)
     }
@@ -142,29 +126,6 @@ struct ProgressBar: View {
 }
 
 // MARK: - Chips
-
-/// Two-state pill used for the digest time and day pickers.
-struct ChoiceChip: View {
-    let title: String
-    let isSelected: Bool
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Text(title)
-                .font(.body(15, weight: .semibold, relativeTo: .subheadline))
-                .foregroundStyle(isSelected ? .white : Color.ink)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .background(isSelected ? Color.cobalt : .white, in: .capsule)
-                .overlay(Capsule().strokeBorder(isSelected ? Color.cobalt : .border, lineWidth: 2))
-                .contentShape(.capsule)
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
-    }
-}
 
 /// Filter pill used on To-do ("To try" / "Done").
 struct FilterChip: View {
@@ -236,29 +197,6 @@ struct EmptyStateView: View {
         .padding(.horizontal, 32)
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
-    }
-}
-
-// MARK: - Sample notification
-
-/// The white sample notification on Reminders and Nearby nudges.
-struct SampleNotificationCard<Content: View>: View {
-    var badgeSize: CGFloat = 34
-    var cornerRadius: CGFloat = Radius.card
-    @ViewBuilder var content: Content
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            AppBadge(size: badgeSize, cornerRadius: badgeSize * 0.26)
-            VStack(alignment: .leading, spacing: 2) { content }
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .foregroundStyle(Color.ink)
-        .padding(.vertical, 12)
-        .padding(.horizontal, 14)
-        .background(.white.opacity(0.94), in: .rect(cornerRadius: cornerRadius, style: .continuous))
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Sample notification")
     }
 }
 

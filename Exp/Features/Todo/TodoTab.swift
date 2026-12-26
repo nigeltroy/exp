@@ -33,7 +33,7 @@ struct TodoTab: View {
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: Bindable(model).todoPath) {
             List {
                 Section {
                     ForEach(visible) { experience in

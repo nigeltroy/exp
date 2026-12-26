@@ -103,6 +103,12 @@ struct MapTab: View {
             selected = allExperiences.first { $0.name == name }
         }
         #endif
+        // A tapped notification closes any sheet and goes to To-do. Each must open again afterwards.
+        .onChange(of: model.selectedTab) {
+            selected = nil
+            mapSheet = nil
+            showFailed = false
+        }
         .sheet(item: $selected) { experience in
             NavigationStack {
                 ExperienceDetailView(experience: experience)

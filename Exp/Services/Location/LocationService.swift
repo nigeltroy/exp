@@ -15,16 +15,6 @@ nonisolated enum LocationAccess: Equatable, Sendable {
     }
 
     var isAuthorized: Bool { self == .whenInUse || self == .always }
-
-    /// Subtitle on the Nearby nudges row.
-    var settingsLabel: String {
-        switch self {
-        case .always: "Location: Always"
-        case .whenInUse: "Location: While Using"
-        case .denied: "Location: Off"
-        case .notDetermined: "Location: Not set"
-        }
-    }
 }
 
 /// Wraps CLLocationManager: authorization (When In Use, then Always later) and the current location.
@@ -34,11 +24,13 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     @ObservationIgnored private var authorizationContinuation: CheckedContinuation<LocationAccess, Never>?
 
     private(set) var access: LocationAccess = .notDetermined
+    /// Precise Location is off in iOS Settings, so iOS can't watch places.
+    private(set) var isApproximate = false
     private(set) var lastLocation: CLLocation?
 
     override init() {
         super.init()
-        access = LocationAccess(manager.authorizationStatus)
+        refresh()
         manager.delegate = self
         manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
         manager.distanceFilter = 100
@@ -49,19 +41,23 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
 
     #if DEBUG
     /// UI tests: `-uitest.here 43.66,-79.36` is where the iPhone is, and `-uitest.location ask|off|noFix` is a location
-    /// that was never asked for, is off, or never arrives. The real one is then ignored.
+    /// that was never asked for, is off, or never arrives. `-uitest.locationAccess ask|denied|whileUsing|always|approximate`
+    /// is only what iOS allows, for Settings › Notifications. The real one is then ignored.
     @ObservationIgnored private var isFaked = false
 
     private func applyUITestLocation() {
         let defaults = UserDefaults.standard
         let state = defaults.string(forKey: "uitest.location")
-        guard uiTestHere != nil || state != nil else { return }
+        let allowed = defaults.string(forKey: "uitest.locationAccess")
+        guard uiTestHere != nil || state != nil || allowed != nil else { return }
         isFaked = true
         manager.delegate = nil
-        switch state {
-        case "ask": access = .notDetermined
-        case "off": access = .denied
-        default: access = .whenInUse
+        isApproximate = allowed == "approximate"
+        access = switch allowed ?? state {
+        case "ask": .notDetermined
+        case "off", "denied": .denied
+        case "always", "approximate": .always
+        default: .whenInUse
         }
         if state == nil { lastLocation = uiTestHere }
     }
@@ -72,7 +68,16 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     }
     #endif
 
-    /// "Allow location" on step 5. Resolves once the user answers.
+    /// Re-reads what iOS allows. Call when the app becomes active, as the person may have changed it in iOS Settings.
+    func refresh() {
+        #if DEBUG
+        if isFaked { return }
+        #endif
+        access = LocationAccess(manager.authorizationStatus)
+        isApproximate = manager.accuracyAuthorization == .reducedAccuracy
+    }
+
+    /// Shows iOS's location prompt, if it hasn't been answered. Resolves once the user answers.
     @discardableResult
     func requestWhenInUse() async -> LocationAccess {
         guard access == .notDetermined else { return access }
@@ -90,9 +95,13 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         }
     }
 
-    /// Asked the first time a nearby nudge is due, so nudges work with the app closed.
+    /// Asked straight after While Using when Nearby nudges is turned on, so nudges arrive with the app closed. iOS
+    /// asks only once, and says nothing when the answer is to keep While Using.
     func requestAlways() {
         guard access == .whenInUse else { return }
+        #if DEBUG
+        if isFaked { return }
+        #endif
         manager.requestAlwaysAuthorization()
     }
 
@@ -111,7 +120,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         let status = manager.authorizationStatus
         MainActor.assumeIsolated {
-            access = LocationAccess(status)
+            refresh()
             if status != .notDetermined, let continuation = authorizationContinuation {
                 authorizationContinuation = nil
                 continuation.resume(returning: access)

@@ -20,7 +20,6 @@ nonisolated extension Color {
     static let cobaltStreet = Color(hex: 0x3B55FF)
     static let ink = Color(hex: 0x0B0F2E)
     static let slate = Color(hex: 0x4B5180)
-    /// Body copy on the Nearby step.
     static let slateDeep = Color(hex: 0x2B3160)
     static let muted = Color(hex: 0x5F6590)
     static let headerLabel = Color(hex: 0xD9DFFF)
@@ -36,8 +35,6 @@ nonisolated extension Color {
     static let navy = Color(hex: 0x111A66)
     /// Unselected check dot ring (3:1 against white).
     static let unselectedDot = Color(hex: 0x878DB3)
-    /// Neutral placeholder app tile in the You're set share illustration.
-    static let placeholderTile = Color(hex: 0xC9CDE6)
 
     // Settings icon tiles
     static let tileCalendar = Color(hex: 0xE5484D)
@@ -60,8 +57,6 @@ enum Radius {
 enum Metrics {
     static let primaryButtonHeight: CGFloat = 56
     static let minTapTarget: CGFloat = 44
-    static let sheetHorizontalPadding: CGFloat = 18
-    static let sheetTopPadding: CGFloat = 22
 }
 
 extension View {

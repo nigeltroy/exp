@@ -3,9 +3,9 @@
     "MapTab", "TodoTab", "SearchTab", "AskChatView", "SettingsTab",
     "ExperienceDetailView", "PhotoViewer",
     "HomeLocationView", "PhotoAccessSheet", "GoogleAccountsSheet",
-    "ProviderPickerView", "APIKeysView", "FAQView", "ReportSheet", "ToastOverlay", "LookbackView", "LookbackCard", "FailedPhotosView", "UsageView", "TagPhotosView", "PhotoTagPage", "PhotoTagPanel", "TagExportSheet", "ProviderSwitchSheet",
-    "OnboardingFlow", "WelcomeStep", "HowItWorksStep", "PrivacyStep",
-    "SourcesStep", "RemindersStep", "NearbyStep", "DoneStep"
+    "ProviderPickerView", "APIKeysView", "FAQView", "ReportSheet", "ToastOverlay", "LookbackView", "FailedPhotosView", "UsageView", "TagPhotosView", "PhotoTagPage", "PhotoTagPanel", "TagExportSheet", "ProviderSwitchSheet",
+    "OnboardingFlow", "WelcomeStep", "PhotosStep",
+    "NotificationsView", "NudgeCategoriesView", "SettingsPrompt"
   ],
   "tests": {
     "TabTitleUITests/testTabTitlesSitHalfwayDown": ["ExpApp", "MapTab", "TodoTab", "SettingsTab"],
@@ -33,7 +33,7 @@
     "AskUITests/testADeletedExperienceLeavesTheAnswer": ["SearchTab", "AskChatView", "ExperienceDetailView"],
     "AskUITests/testLargeText": ["SearchTab", "AskChatView"],
 
-    "LookbackUITests/testHowFarBackListAndConfirmation": ["SettingsTab", "LookbackView", "SourcesStep", "LookbackCard"],
+    "LookbackUITests/testHowFarBackListAndConfirmation": ["SettingsTab", "LookbackView", "OnboardingFlow", "PhotosStep"],
 
     "FailedItemsUITests/testScanCardWithTimeLeft": ["MapTab"],
     "FailedItemsUITests/testCouldntReadScreens": ["MapTab", "SettingsTab", "FailedPhotosView"],
@@ -50,15 +50,21 @@
     "CostUITests/testMapRescanning": ["MapTab"],
 
     "SettingsUITests/testResetConfirmationIsAnchoredToResetButton": ["SettingsTab"],
-    "SettingsUITests/testDigestSubRowsAreCompact": ["SettingsTab"],
     "SettingsUITests/testPhotosAsksForAccessLevelEveryTime": ["SettingsTab", "PhotoAccessSheet"],
     "SettingsUITests/testHomeLocationCanBeSetAndRemoved": ["SettingsTab", "HomeLocationView"],
     "SettingsUITests/testSettingsScreenshots": ["SettingsTab"],
 
     "LimitedPhotoAccessUITests/testSelectedPhotosRowDoesNotOpenPicker": ["SettingsTab", "PhotoAccessSheet"],
-    "LimitedPhotoAccessUITests/testYoureSetHasNoSelectedPhotosCard": ["OnboardingFlow", "DoneStep"],
 
-    "OnboardingLayoutUITests/testBottomButtonIsOnScreenOnEveryStep": ["OnboardingFlow", "WelcomeStep", "HowItWorksStep", "PrivacyStep", "DoneStep"],
-    "OnboardingSourcesUITests/testPhotosCardAsksForLevelAndShowsCameraLocationTip": ["OnboardingFlow", "WelcomeStep", "HowItWorksStep", "PrivacyStep", "SourcesStep", "PhotoAccessSheet", "LookbackCard"]
+    "NotificationSettingsUITests/testEverythingStartsOffAndOptionsShowWhileOn": ["SettingsTab", "NotificationsView"],
+    "NotificationSettingsUITests/testMenusAndTimes": ["SettingsTab", "NotificationsView"],
+    "NotificationSettingsUITests/testCategories": ["NotificationsView", "NudgeCategoriesView"],
+    "NotificationSettingsUITests/testTurnedOffInIOS": ["NotificationsView", "SettingsPrompt"],
+    "NotificationSettingsUITests/testLocationWhileUsingApproximateAndOff": ["NotificationsView", "SettingsPrompt"],
+    "NotificationSettingsUITests/testCalendarOff": ["NotificationsView", "SettingsPrompt"],
+
+    "OnboardingUITests/testTwoScreensOnePromptThenTheMap": ["OnboardingFlow", "WelcomeStep", "PhotosStep", "SettingsTab"],
+    "OnboardingUITests/testWithoutPhotoAccessItStillEndsOnTheMap": ["OnboardingFlow", "PhotosStep"],
+    "OnboardingUITests/testLargestText": ["OnboardingFlow", "WelcomeStep", "PhotosStep"]
   }
 }

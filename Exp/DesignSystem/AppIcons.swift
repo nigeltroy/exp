@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Look-alike icons for the apps exp. reads from, drawn in SwiftUI so they stay sharp at any size.
-/// Used on the onboarding source cards and in Settings › Sources.
+/// Used in Settings › Sources.
 /// Before an App Store release, check Apple's and Meta's brand guidelines for showing these icons.
 enum AppIcon: String {
     case photos, calendar, instagram

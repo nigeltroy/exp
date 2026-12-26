@@ -11,41 +11,49 @@ struct WelcomeStep: View {
                 .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 0) {
-                Text("exp.")
-                    .font(.wordmark)
-                    .tracking(-0.22)
-                    .accessibilityLabel("exp.")
-                Text("Everything you meant to try, on one map.")
-                    .font(.titleWelcome)
-                    .displayTracking(46)
-                    .lineSpacing(-6)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 22)
-                    .accessibilityAddTraits(.isHeader)
-                Text("Photos and screenshots become experiences. exp. nudges you when you're close, or when the day comes.")
-                    .font(.bodyLarge)
-                    .lineSpacing(6)
-                    .foregroundStyle(Color.headerLabel)
-                    .frame(maxWidth: 320, alignment: .leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 16)
-
-                Spacer(minLength: 24)
+                // Scrolls when large text doesn't fit; the button stays on screen.
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("exp.")
+                            .font(.wordmark)
+                            .tracking(-0.22)
+                            .accessibilityLabel("exp.")
+                        Text("Everything you meant to try, on one map.")
+                            .font(.titleWelcome)
+                            .displayTracking(46)
+                            .lineHeight(.multiple(factor: 1.02))
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.top, 22)
+                            .accessibilityAddTraits(.isHeader)
+                        Text("exp. finds the places, events and films in your photos and screenshots.")
+                            .font(.bodyLarge)
+                            .lineSpacing(6)
+                            .foregroundStyle(Color.headerLabel)
+                            .frame(maxWidth: 320, alignment: .leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.top, 25)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 38)
+                }
+                .scrollBounceBehavior(.basedOnSize)
 
                 Button("Get started", action: onStart)
                     .buttonStyle(.primaryInverted)
                     .padding(.horizontal, -4)
-                    .padding(.bottom, 8)
+                    .padding(.vertical, 8)
             }
             .foregroundStyle(.white)
             .padding(.horizontal, 28)
-            .padding(.top, 38)
         }
     }
 }
 
 /// Faint streets (exact SVG) with the three pin chips placed as in the 390 x 844 mock, scaled to the screen.
+/// The chips go at the accessibility text sizes, where the text would run over them.
 private struct WelcomeBackground: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     var body: some View {
         GeometryReader { proxy in
             let sx = proxy.size.width / 390
@@ -55,12 +63,14 @@ private struct WelcomeBackground: View {
                 Image("WelcomeStreets")
                     .resizable()
                     .frame(width: proxy.size.width, height: proxy.size.height)
-                PinChip(title: "Furniture store", systemImage: "sofa", color: .cobalt)
-                    .offset(x: 118 * sx, y: 470 * sy)
-                PinChip(title: "T-shirt brand", systemImage: "tshirt", color: .accentOrange)
-                    .offset(x: 34 * sx, y: 575 * sy)
-                PinChip(title: "Market · Sat", systemImage: "calendar", color: .navy)
-                    .offset(x: 212 * sx, y: 640 * sy)
+                if !dynamicTypeSize.isAccessibilitySize {
+                    PinChip(title: "Furniture store", systemImage: "sofa", color: .cobalt)
+                        .offset(x: 118 * sx, y: 470 * sy)
+                    PinChip(title: "T-shirt brand", systemImage: "tshirt", color: .accentOrange)
+                        .offset(x: 34 * sx, y: 575 * sy)
+                    PinChip(title: "Market · Sat", systemImage: "calendar", color: .navy)
+                        .offset(x: 212 * sx, y: 640 * sy)
+                }
             }
         }
     }

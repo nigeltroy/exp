@@ -18,10 +18,10 @@ The project uses Xcode's folder-synchronised groups, so new files dropped into `
 | --- | --- |
 | `Exp/App` | `ExpApp` (entry point), `AppModel` (services and orchestration), `Preferences`, `RootView` + tab bar, preview support |
 | `Exp/DesignSystem` | Colour tokens, type styles (Space Grotesk + Inter with Dynamic Type), buttons, tiles, chips, progress bar, empty state |
-| `Exp/Features/Onboarding` | Welcome and steps 1 to 6, header, cobalt scaffold and white sheet |
+| `Exp/Features/Onboarding` | Welcome and "Start with your photos" |
 | `Exp/Features/Map`, `Todo`, `Search`, `Settings`, `Experience` | The four tabs, FAQ, provider picker, API keys, experience row and detail |
 | `Exp/Models` | SwiftData models: `Experience`, `ScannedPhoto` (scan checkpoint) |
-| `Exp/Services` | Permissions, photo scanner, Vision + Foundation Models extraction, Claude / Gemini / OpenAI extractors, Keychain, digest scheduler, nearby monitor, background tasks |
+| `Exp/Services` | Permissions, photo scanner, Vision + Foundation Models extraction, Claude / Gemini / OpenAI extractors, Keychain, notifications (nearby nudges, digests), background tasks |
 | `Exp/Resources` | Asset catalogue (app icon, accent colour, illustration SVGs) and the five bundled TTFs |
 | `Shared` | `ShareInbox`, the App Group queue used by the app and the share extension |
 | `ShareExtension` | "Share › exp." from Photos, Instagram, Safari and other apps |
@@ -29,15 +29,15 @@ The project uses Xcode's folder-synchronised groups, so new files dropped into `
 
 ## How it maps to the spec
 
-- **Onboarding** runs once and ends on the Map tab. Every step has a back button, every permission step has "Not now", and each permission is asked only on its own step or from Settings, never at launch. The mock alerts are the real iOS prompts.
+- **Onboarding** runs once: Welcome, then "Start with your photos", whose Continue shows iOS's Photos prompt and opens the Map whatever the answer. Nothing else is asked for or offered there.
 - **Photos**: `PHPhotoLibrary.requestAuthorization(for: .readWrite)`. Full access scans the last 12 months newest first, images only (no videos). Selected photos scans only the selection. No access scans nothing; the share extension still works. Each photo read is recorded, so the scan resumes across launches and in a `BGProcessingTask`. New photos and changes to the selection are picked up through `PHPhotoLibraryChangeObserver`.
 - **Extraction**: Vision reads text and scene labels on device and filters out photos that clearly aren't an experience. Apple Foundation Models then fills a `@Generable` struct (name, what it is, category, address, hours, event date). MapKit search turns the name into a location, biased to where the photo was taken. With a Claude, Gemini or OpenAI key and that provider chosen in Settings › Read photos with, the photo is sent to that provider instead, using structured JSON output. Keys live in the Keychain (this device only). If a provider call fails, exp. falls back to on-device reading.
 - **Model IDs** are in `Exp/Services/Extraction/RemoteExtractors.swift` (`ProviderModels`): `claude-opus-5-5`, `gemini-3.6-flash`, `gpt-6-luna`. Change them there.
-- **Calendar**: EventKit full access, asked when the Calendar card or toggle is turned on. Used for "You're free after 5" in the morning digest.
-- **Notifications**: the morning digest (7 to 10 AM) and weekly digest (Fri, Sat, Sun or Mon, at the morning time) are planned as dated notifications for the week ahead, so each one can name what's on. They're re-planned when experiences or settings change and by a daily refresh task. A day with nothing on gets no morning digest.
-- **Nearby nudges**: When In Use on step 5. `CLMonitor` watches 150 m circles around the 20 closest open experiences. The first time a nudge is due with only When In Use, exp. asks for Always.
+- **Calendar**: EventKit full access, asked when a calendar under Sources, or "Places near your calendar plans" in Notifications, is turned on. See "Notifications" below.
+- **Notifications**: everything is off until it's turned on in Settings › Notifications. See "Notifications" below.
+- **Nearby nudges**: region monitoring around the closest 20 saved places. See "Notifications" below.
 - **Tabs**: native `TabView` with the iOS 27 Liquid Glass bar. Search uses the search tab role, so it sits as the round button on the right with the field at the bottom. The Map uses glass for the wordmark pill and locate button.
-- **Settings**: every permission from onboarding, digest time and day pickers (tap the row title), provider and keys, Privacy and FAQ, version footer.
+- **Settings**: every permission, Notifications, provider and keys, FAQ, version footer.
 
 ## Decisions and open items
 
@@ -55,7 +55,7 @@ Run `scripts/check.sh` (optionally pass a simulator name). It runs the unit test
 
 UI tests check layout, not just that things exist:
 - `testResetConfirmationIsAnchoredToResetButton`: the reset confirmation's popover must sit within 24 pt of the Reset app button. With the dialog attached to the List (the earlier bug) it was 490 pt away and the test fails.
-- `testDigestSubRowsAreCompact`: Time/Day dropdowns are at most 30 pt tall, their label is smaller than the row title and lines up with it, nothing overlaps, and the menu changes the value.
+- `NotificationSettingsUITests`: every switch starts off, options show while it's on, and each thing iOS can refuse.
 - `testSettingsScreenshots`: top and bottom of Settings.
 
 UI tests skip onboarding with the launch argument `-onboarding.completed YES`. When adding a popup, menu or sheet, add a test that opens it and checks where it appears.
@@ -69,28 +69,20 @@ UI tests skip onboarding with the launch argument `-onboarding.completed YES`. W
 - **App icons:** Photos, Calendar (today's date) and Instagram look-alikes drawn in SwiftUI (`DesignSystem/AppIcons.swift`), in onboarding and Settings. Check Apple's and Meta's brand guidelines before an App Store release.
 - **Tab titles:** To-do and Settings titles sit at 90 pt from the top, halfway between the toolbar row (62 pt) and iOS's large-title spot (119 pt), using `tabTitleDrop` (18 pt padding outside the NavigationStack). `TabTitleUITests` checks this.
 - **Photo locations:** a photo without a location borrows one from the geotagged photo taken closest in time, within 6 hours (`PhotoLocationIndex`). Library photos never use the phone's current location. With no location, a place is looked up from the text only when the text includes an address. Unit tests: `PhotoLocationTests`.
-- **Camera location tip** on onboarding step 3 once Photos is on. It shows the iOS Settings path and how many of your last 100 photos have no location.
+- **Camera location tip:** removed with the old onboarding (Dec 26).
 - `scripts/check.sh` now runs UI tests on the simulator itself (no parallel clones), because iOS prompts didn't behave reliably in clones. Debug builds accept `-uitest.notificationsGranted YES` so UI tests don't depend on the notification prompt.
-- **Onboarding has no Skip** (Dec 19): every step is shown; the UI test checks step 1 has no Skip button.
+- **Onboarding** was cut to two screens on Dec 26 (see "Notifications").
 - **Settings › Help has only FAQ** (Dec 19): the Privacy row went to the same FAQ, which already answers "Is my data private?". The FAQ gained answers on changing photo access and on why a place could be in the wrong city.
 - **Home location** (Dec 19): Settings › Photos › Home. You set it by searching for a city or by "Use where I am now" (a one-off reading that stays put when you travel). When a photo has no location and none can be borrowed, exp. searches around Home (within 50 km) before trying the text alone. `testHomeLocationCanBeSetAndRemoved` covers it.
 
 ### Round 6 (Dec 19)
-- **Home in onboarding:** step 3 has a "Where's home?" card (it opens the same picker as Settings › Photos › Home). Setting Home re-places saved experiences that have no coordinates.
+- **Home:** set in Settings › Photos › Home only. Setting it re-places saved experiences that have no coordinates.
 - **Wording:** the detail button says "I've been here" when there's a place and "I've explored this" when there isn't (a brand, an online shop). "Tick off" is gone everywhere.
 - **General categories:** "What it is" and list rows show a broad category: one of the 18 in `ExperienceCategory` (see "Categories" below). The specific summary ("Sticky date puddings") is kept and still searchable. Older "food" and "drink" map to Restaurant and Café.
 - **Dates:** only concerts, events, markets and exhibitions keep an event date. Models are told never to use a post's date or the screenshot clock, and dates from other kinds are ignored, including on older saves. Midnight dates show without a time.
 - **Past filter:** a "Past" chip in To-do (off by default) shows concerts and events whose day has gone by. Map and Search follow the same setting (`Preferences.showPastEvents`).
 - **Full-screen photo:** tap the photo in a detail to open it full screen, with pinch or double-tap zoom and swipe-down or ✕ to close. Library photos load the original; shared items only have the saved 360 px thumbnail.
 - Debug builds accept `-uitest.seedExperiences YES`, which seeds four known experiences for `ExperienceUITests`.
-
-### Round 7 (Dec 20): onboarding transitions
-Patterned on Nike's and Pillow's onboarding flows on Mobbin, where the chrome stays still and only the content changes:
-- `OnboardingFlow` draws the blue background, the back button with "N of 6" (the number rolls) and one white sheet. Steps no longer draw their own copies (`OnboardingMotion.isShared`).
-- Each step reports where its sheet starts (`OnboardingSheetTopKey`), and the shared sheet glides to that height. On Welcome and "You're set" it drops off screen, so it rises when you tap Get started.
-- The old step fades out in place in 0.12 s. The new title, then the sheet content, slide 36 pt in from the direction of travel (`.onboardingEntrance`). With Reduce Motion on, they only fade.
-- The steps have explicit zIndex values. Without them, SwiftUI drew the leaving step behind the background, so it vanished instead of fading.
-- Fix (Dec 20): the shared sheet now moves with `.offset`, not `.padding`. Padding it off screen on Welcome and "You're set" made the stack taller than the screen and pushed the bottom button under the home indicator on steps 1 and 6. `OnboardingLayoutUITests` checks that the button ends above the home indicator. Debug builds accept `-uitest.onboardingStep N` to open onboarding at a given step.
 
 ### iOS 27 minimum and on-device image reading (Dec 22)
 - The deployment target is iOS 27.0 (app and share extension), so the `#available(iOS 27, *)` branch for the search tab role is gone.
@@ -325,3 +317,12 @@ Design: canvas version 1798289199-7553, handoff `exp-design/handoffs/ask-exp-han
 - `AskChat` belongs to `AppModel` and lives in memory only. It keeps experience IDs, not the objects, so a deleted one leaves its card.
 - The provider that reads photos doesn't matter: questions always use Apple's on-device model.
 - UI tests: `-uitest.ask available` replaces only the model (`ScriptedAskInterpreter`). Simulators on CI don't have it, so how well the real model reads questions has to be checked on an iPhone.
+
+## Notifications (Dec 26)
+Design: handoff `exp-design/handoffs/notifications-onboarding-handoff.md`.
+- **Opt-in.** Every notification starts off, for new installs and upgrades: `Preferences` drops the old digest and nudge keys at launch, and pending digests are removed. Onboarding only says notifications are off. iOS is asked for notifications, location or calendars when a switch in Settings › Notifications needs it.
+- **Settings** are one value, `NotificationSettings`, saved as JSON; a missing or unknown field falls back to its default. `ActiveNotifications` is what's really on: a switch counts only while iOS allows what it needs, and the choice stays saved so it comes back when iOS allows it again.
+- **Nearby nudges** (`NearbyRules`, `NearbyMonitor`): the closest 20 open places of the picked categories, within the picked distance. A nudge is sent only inside the picked hours, under the daily limit, and never twice for one place in 30 days (`NudgeLog`).
+- **Digests** (`DigestPlanner`): dated notifications for the week ahead, planned again at launch, when saved experiences or settings change, after a scan and by the background refresh. A digest with nothing to say isn't sent.
+- **Calendar plans** (`CalendarPlans`): saved places near where the calendar says the person will be. Only an event's location text is sent to Apple Maps, never its name or notes, at most 10 new addresses a time; answers are cached on the iPhone (`PlaceLookups`).
+- **Taps** open the experience, or To-do when a digest names several.

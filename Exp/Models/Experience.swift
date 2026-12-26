@@ -135,6 +135,13 @@ final class Experience {
         return eventDate < Calendar.current.startOfDay(for: now)
     }
 
+    /// What nudges need to know about it. Nil without a pin.
+    var nearbyPlace: NearbyRules.Place? {
+        guard let coordinate = mapCoordinate else { return nil }
+        return NearbyRules.Place(id: id, category: category, isDone: isDone, eventDate: datedEvent,
+                                 latitude: coordinate.latitude, longitude: coordinate.longitude)
+    }
+
     func distance(from location: CLLocation?) -> CLLocationDistance? {
         guard let location, let coordinate = mapCoordinate else { return nil }
         return location.distance(from: CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude))
@@ -199,7 +206,7 @@ final class ScannedPhoto {
 nonisolated enum ExperienceSource: String, Codable, Sendable {
     case photo, screenshot, shared
 
-    /// "· from a photo" on the You're set list.
+    /// "From a photo" in the detail and the report.
     var fromLabel: String {
         switch self {
         case .photo: "from a photo"

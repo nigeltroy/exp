@@ -25,10 +25,10 @@ enum AppTab: Hashable {
 
 /// Native iOS 27 TabView: Map, To-do and Settings in the glass bar, Search as the separate round search tab.
 struct MainTabView: View {
-    @State private var selection: AppTab = .map
+    @Environment(AppModel.self) private var model
 
     var body: some View {
-        TabView(selection: $selection) {
+        TabView(selection: Bindable(model).selectedTab) {
             Tab("Map", systemImage: "map", value: AppTab.map) {
                 MapTab()
             }
@@ -43,6 +43,10 @@ struct MainTabView: View {
             }
         }
         .tint(.cobalt)
+        // New finds can change the digests and the places to watch.
+        .onChange(of: model.scanner.isScanning) { _, isScanning in
+            if !isScanning { Task { await model.refreshPlans() } }
+        }
     }
 
     /// On iOS 27 the search role alone sits inline with the other tabs. `.prominent` gives the
