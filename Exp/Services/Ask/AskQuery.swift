@@ -70,26 +70,25 @@ extension AskQuery {
         self.init()
         let text = AskText(question)
 
-        // A saved name can hold any word ("Tonight Bar"): it is taken out before the rest is read.
-        let names = saved.filter { AskText.isDistinctName($0.name) && text.contains(AskText($0.name).tokens) }
+        // Names can hold any word ("Tonight Bar", "Kensington Market"), so an area and a saved name are taken out before
+        // the rest is read.
+        let area = Self.area(draft.area, in: text, names: saved.map(\.name))
+        let areaTokens = area.map { AskText($0).tokens } ?? []
+        let outside = text.removing(areaTokens)
+        let names = saved.filter { AskText.isDistinctName($0.name) && outside.names(AskText($0.name).tokens) }
         let longest = names.map { AskText($0.name).tokens.count }.max() ?? 0
         let matched = names.filter { AskText($0.name).tokens.count == longest }
-        let rest = matched.first.map { text.removing(AskText($0.name).tokens) } ?? text
+        let nameTokens = matched.first.map { AskText($0.name).tokens } ?? []
 
-        var plain = AskLexicon.read(rest)
+        let plain = AskLexicon.read(outside.removing(nameTokens))
         // "Restaurants near Juniper Table" asks about restaurants, not about Juniper Table.
-        let isAboutTheName = !matched.isEmpty && plain.kinds.isEmpty && !plain.isNear
-        if isAboutTheName {
-            named = matched.map(\.id)
-        } else if !matched.isEmpty {
-            plain = AskLexicon.read(text)
-        }
+        let isAboutTheName = !matched.isEmpty && plain.kinds.isEmpty && area == nil
+        if isAboutTheName { named = matched.map(\.id) }
 
         let trustsModel = !plain.isEnglish
         dates = plain.dates ?? (trustsModel ? AskDates(phrase: draft.dates) : nil)
         status = plain.status ?? (trustsModel ? draft.status : .any)
 
-        let area = isAboutTheName ? nil : Self.area(draft.area, in: text, used: plain.used)
         if let area {
             place = .area(area)
         } else if plain.isNear || (trustsModel && draft.nearMe) {
@@ -97,8 +96,7 @@ extension AskQuery {
         }
 
         if !isAboutTheName {
-            let areaTokens = area.map { Set(AskText($0).tokens) } ?? []
-            words = Self.grounded(draft.words, in: text, dropping: plain.used.union(areaTokens).union(AskText.fillers))
+            words = Self.grounded(draft.words, in: text, dropping: plain.used.union(areaTokens).union(nameTokens).union(AskText.fillers))
             kinds = plain.kinds
             // "Somewhere to relax": only the model can tell. With words of its own ("sushi"), those decide.
             if kinds.isEmpty && words == nil && draft.subject != .other {
@@ -106,19 +104,29 @@ extension AskQuery {
             }
         }
 
-        let continues = earlier != nil && (plain.continues || (draft.continues && !plain.startsOver))
+        var continues = earlier != nil && (plain.continues || (draft.continues && !plain.startsOver))
         subject = Self.subject(draft.subject, plain: plain, query: self, continues: continues)
 
-        if subject == .hours && named.isEmpty && words == nil {
-            if continues || plain.pointsBack, kinds.isEmpty, let first = earlier?.rows.first {
-                named = [first]
+        if subject == .hours && named.isEmpty {
+            let pointsBack = earlier != nil && (continues || plain.pointsBack) && words == nil && kinds.isEmpty
+            // The first place listed that's still saved.
+            if pointsBack, let listed = earlier?.rows.first(where: { row in saved.contains { $0.id == row } }) {
+                named = [listed]
                 return
             }
-            // "What's open near me?" names no place: list what matches, without saying what's open.
-            subject = .saved
-            asksWhatsOpen = true
+            // "What's open near me?" names no place: list what matches, without saying what's open. Words that match
+            // several places are left to `AskFinder`.
+            if words == nil || !kinds.isEmpty || place != .anywhere {
+                subject = .saved
+                asksWhatsOpen = true
+                continues = continues || pointsBack
+            }
         }
         if subject == .saved, continues, let earlier { inherit(from: earlier.query, anywhere: plain.saysAnywhere) }
+        // "Somewhere to eat on Sunday": a restaurant isn't on a date, so the day can't narrow the list.
+        if !kinds.isEmpty && kinds.allSatisfy({ !$0.isDated }) { dates = nil }
+        // "Any events this weekend?" means anything that's on, a concert or a market too.
+        if kinds == [.event] && dates != nil { kinds = [] }
         if subject == .saved, !hasConditions, !asksWhatsOpen, !plain.mentionsSaved { subject = .other }
     }
 
@@ -154,17 +162,30 @@ extension AskQuery {
         return joined.isEmpty ? nil : joined
     }
 
-    private nonisolated static func area(_ area: String, in text: AskText, used: Set<String>) -> String? {
+    /// The model's area, if the question names it as a place to look in.
+    private nonisolated static func area(_ area: String, in text: AskText, names: [String]) -> String? {
         let tokens = AskText(area).tokens
-        guard !tokens.isEmpty, text.contains(tokens),
-              !tokens.allSatisfy({ used.contains($0) || AskText.fillers.contains($0) }) else { return nil }
+        guard let start = text.index(of: tokens) else { return nil }
+        let plain = AskLexicon.read(AskText(tokens: tokens))
+        let vague: Set<String> = ["area", "neighbourhood", "neighborhood", "town", "city", "here"]
+        guard plain.dates == nil, !plain.isNear, !tokens.allSatisfy({ AskText.fillers.contains($0) || vague.contains($0) }) else { return nil }
+
+        let before = text.tokens[..<start].last { $0 != "the" }
+        // "Kiln Coffee" is a saved place, unless the question looks in it.
+        let isSavedName = names.contains { name in
+            let name = AskText(name)
+            return !name.tokens.isEmpty && (name.contains(tokens) || AskText(tokens: tokens).contains(name.tokens))
+        }
+        if isSavedName && before != "in" { return nil }
+        // "Kensington Market" and "The Beaches" hold a kind: only after a word like "in" are they areas.
+        if !plain.kinds.isEmpty && !["in", "on", "at", "near", "around", "by"].contains(before) { return nil }
         return area.trimmingCharacters(in: .punctuationCharacters.union(.whitespaces))
     }
 }
 
 /// The days a question asks about.
 nonisolated enum AskDates: Equatable, Sendable {
-    case today, tonight, tomorrow, thisWeek, thisWeekend, nextWeek, nextWeekend
+    case today, tonight, tomorrow, thisWeek, thisWeekend, nextWeek, nextWeekend, thisMonth, nextMonth
     /// `Calendar` weekday number (Sunday = 1).
     case weekday(Int)
     /// 1 to 12.
@@ -204,6 +225,11 @@ nonisolated enum AskDates: Equatable, Sendable {
         case .thisWeekend: return day(max(0, toSunday - 1))..<day(toSunday + 1)
         case .nextWeek: return day(toSunday + 1)..<day(toSunday + 8)
         case .nextWeekend: return day(toSunday + 6)..<day(toSunday + 8)
+        case .thisMonth:
+            return today..<(calendar.dateInterval(of: .month, for: today)?.end ?? day(1))
+        case .nextMonth:
+            let first = calendar.dateInterval(of: .month, for: today)?.end ?? day(1)
+            return first..<(calendar.date(byAdding: .month, value: 1, to: first) ?? first)
         case .weekday(let wanted):
             let offset = (wanted - weekday + 7) % 7
             return day(offset)..<day(offset + 1)
@@ -233,6 +259,8 @@ nonisolated enum AskDates: Equatable, Sendable {
         case .thisWeekend: "this weekend"
         case .nextWeek: "next week"
         case .nextWeekend: "next weekend"
+        case .thisMonth: "this month"
+        case .nextMonth: "next month"
         case .weekday(let day): "this " + Self.weekdays[day - 1].capitalized
         case .month(let month): "in " + Self.months[month - 1].capitalized
         }

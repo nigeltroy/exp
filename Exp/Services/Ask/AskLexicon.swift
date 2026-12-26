@@ -24,6 +24,14 @@ nonisolated struct AskText: Equatable, Sendable {
         return (start...(tokens.count - phrase.count)).first { Array(tokens[$0..<($0 + phrase.count)]) == phrase }
     }
 
+    /// Whether a saved name is meant as a name. In "any sushi places?" a place called Sushi isn't.
+    func names(_ name: [String]) -> Bool {
+        guard let start = index(of: name) else { return false }
+        guard name.count == 1 else { return true }
+        let next = tokens.dropFirst(start + 1).first ?? "", previous = tokens[..<start].last ?? ""
+        return !["place", "places", "spot", "spots"].contains(next) && !["any", "some", "more", "all"].contains(previous)
+    }
+
     func removing(_ phrase: [String]) -> AskText {
         guard let index = index(of: phrase) else { return self }
         var rest = tokens
@@ -100,11 +108,12 @@ nonisolated enum AskLexicon {
         reading.isNear = says(nearPhrases)
         reading.dates = dates(in: text)
         if reading.dates != nil {
-            reading.used.formUnion(["today", "tonight", "tomorrow", "week", "weekend", "next"] + AskDates.months + AskDates.weekdays)
+            reading.used.formUnion(["today", "tonight", "tomorrow", "week", "weekend", "month", "next"] + AskDates.months + AskDates.weekdays)
         }
 
         let tried = ["tried", "been", "visited", "done", "seen", "watched", "explored"]
-        if says(["to try", "untried"]) || (says(["havent", "not", "never", "yet"]) && says(tried)) {
+        if says(["to try", "untried"]) || (isNegated(tried, in: text) && says(tried)) {
+            reading.used.formUnion(["havent", "not", "never", "yet"])
             reading.status = .toTry
         } else if says(tried) {
             reading.status = .done
@@ -123,10 +132,21 @@ nonisolated enum AskLexicon {
         reading.saysSaved = tokens.contains("saved")
         reading.startsOver = !reading.continues && (reading.saysSaved || tokens.contains("all")) && !reading.kinds.isEmpty
         reading.mentionsSaved = !tokens.isDisjoint(with: ["saved", "save", "have", "all", "everything", "places", "things", "list", "exp"])
-        // Not judged by the kinds: "restaurants" is French too.
-        reading.isEnglish = reading.isNear || reading.status != nil || tokens.intersection(AskText.fillers).count >= 2
-            || !tokens.isDisjoint(with: ["any", "the", "my", "what", "whats", "which", "where", "show", "have", "saved"])
+        // Only words no other language shares: "restaurants" and "on" are French too, and "was" is German.
+        reading.isEnglish = reading.isNear || !tokens.isDisjoint(with: [
+            "any", "the", "my", "what", "whats", "which", "where", "when", "how", "show", "have", "havent", "ive", "saved", "there", "around",
+            "with", "about", "things", "places", "anything", "something", "somewhere"
+        ])
         return reading
+    }
+
+    /// "Haven't I tried", "not yet been": the "not" belongs to the verb, unlike in "I've been to, not far from here".
+    private static func isNegated(_ verbs: [String], in text: AskText) -> Bool {
+        text.tokens.indices.contains { index in
+            guard verbs.contains(text.tokens[index]) else { return false }
+            let before = text.tokens[..<index].last { !["i", "we", "yet", "ever", "actually", "even", "already", "have", "been"].contains($0) }
+            return before.map { ["havent", "not", "never"].contains($0) } ?? false
+        }
     }
 
     static func order(_ kind: ExperienceCategory) -> Int { ExperienceCategory.allCases.firstIndex(of: kind) ?? 0 }
@@ -144,6 +164,8 @@ nonisolated enum AskLexicon {
         if text.contains("weekend") { return .thisWeekend }
         if text.contains("next week") { return .nextWeek }
         if text.contains("this week") { return .thisWeek }
+        if text.contains("this month") { return .thisMonth }
+        if text.contains("next month") { return .nextMonth }
         for (index, day) in AskDates.weekdays.enumerated() where text.contains(day) || text.contains(day + "s") { return .weekday(index + 1) }
         for (index, month) in AskDates.months.enumerated() where text.contains(month) {
             // "You may" and "march" are words too.

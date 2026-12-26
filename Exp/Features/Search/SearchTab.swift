@@ -38,7 +38,7 @@ struct SearchTab: View {
         NavigationStack {
             Group {
                 if chat.isOpen {
-                    AskChatView(chat: chat, experiences: allExperiences, here: location.lastLocation, ask: ask)
+                    AskChatView(chat: chat, experiences: allExperiences, ask: ask)
                 } else {
                     searchList
                 }
@@ -60,7 +60,7 @@ struct SearchTab: View {
         }
         .searchable(text: $query, isPresented: $isSearching, prompt: prompt)
         // The chat's title and close button stay while a follow-up is typed.
-        .searchPresentationToolbarBehavior(.avoidHidingContent)
+        .searchPresentationToolbarBehavior(chat.isOpen ? .avoidHidingContent : .automatic)
         .onSubmit(of: .search, submit)
         .onAppear { availability = .current }
         .onChange(of: scenePhase) { _, phase in

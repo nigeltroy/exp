@@ -30,6 +30,8 @@ nonisolated struct AskReply: Equatable, Sendable {
 struct AskFinder {
     /// The same set as Search: past events only when To-do's Past filter is on.
     let experiences: [Experience]
+    /// Past events left out of `experiences`, so an answer doesn't claim they were never saved.
+    var hiddenPast: [Experience] = []
     var here: CLLocation?
     var now: Date = .now
     var calendar: Calendar = .current
@@ -46,7 +48,9 @@ struct AskFinder {
     private func isOnlyFilms(_ query: AskQuery) -> Bool { !query.kinds.isEmpty && query.kinds.allSatisfy { !$0.hasPlace } }
 
     /// Everything that matches, near or far, closest first and done ones last.
-    func matches(_ query: AskQuery) -> [Experience] {
+    func matches(_ query: AskQuery) -> [Experience] { matches(query, in: experiences) }
+
+    private func matches(_ query: AskQuery, in experiences: [Experience]) -> [Experience] {
         let found = experiences.filter { experience in
             if !query.named.isEmpty { return query.named.contains(experience.id) }
             if !query.kinds.isEmpty && !query.kinds.contains(experience.category) { return false }
@@ -108,7 +112,7 @@ struct AskFinder {
         guard !found.isEmpty else { return none(query) }
         let radius = Self.nearbyRadius(locale)
         let placed = found.filter { $0.distance(from: here) != nil }
-        let near = placed.filter { ($0.distance(from: here) ?? .infinity) <= radius.meters }
+        let near = placed.filter(isNear)
         guard !near.isEmpty else {
             // The closest three of any, then done ones last.
             let closest = placed.sorted { ($0.distance(from: here) ?? 0) < ($1.distance(from: here) ?? 0) }.prefix(3)
@@ -161,7 +165,7 @@ struct AskFinder {
         var place = areaSuffix(query)
         if query.place == .here {
             let radius = Self.nearbyRadius(locale)
-            found = found.filter { ($0.distance(from: here) ?? .infinity) <= radius.meters }
+            found = found.filter(isNear)
             place = " within \(radius.text)"
         }
         let when = (query.dates?.phrase ?? "") + place
@@ -190,10 +194,10 @@ struct AskFinder {
     }
 
     private func hours(_ query: AskQuery) -> AskReply {
-        // A named place, else the best match for the words, whatever the kind or day.
-        guard let place = matches(AskQuery(words: query.words, named: query.named)).first else {
-            return none(AskQuery(words: query.words))
-        }
+        let found = matches(AskQuery(words: query.words, named: query.named))
+        guard let place = found.first else { return none(AskQuery(words: query.words)) }
+        // Words that fit several places don't say whose hours to give.
+        if query.named.isEmpty && found.count > 1 { return reply(to: AskQuery(words: query.words, asksWhatsOpen: true)) }
         guard let hours = place.openingHours?.trimmingCharacters(in: .whitespacesAndNewlines), !hours.isEmpty else {
             return AskReply(text: "exp. doesn’t have hours for \(place.name).", rows: [place.id])
         }
@@ -213,6 +217,12 @@ struct AskFinder {
                 return AskReply(text: query.status == .toTry ? "You’ve \(been) all the \(kinds) you saved."
                     : "You haven’t \(been) any \(noun(query, 0, afterAny: true))\(areaSuffix(query)) you saved yet.")
             }
+        }
+        let past = matches(query, in: hiddenPast)
+        if !past.isEmpty {
+            let things = noun(query, past.count) + areaSuffix(query)
+            return past.count == 1 ? AskReply(text: "\(past[0].name) was on \(day(past[0])).", note: "To see it, turn on Past in To-do.")
+                : AskReply(text: "The \(things) you saved have passed.", note: "To see them, turn on Past in To-do.")
         }
         return AskReply(text: "You haven’t saved any \(noun(query, 0, bare: "places", afterAny: true))\(areaSuffix(query)).",
                         note: "To add one, share a photo, screenshot or link to exp.")
@@ -259,6 +269,14 @@ struct AskFinder {
     }
 
     // MARK: Wording
+
+    private func isNear(_ experience: Experience) -> Bool {
+        guard let distance = experience.distance(from: here) else { return false }
+        // As shown, to one decimal: 2.04 km reads "2 km", so it is within 2 km.
+        let radius = Self.nearbyRadius(locale).meters
+        let unit = locale.measurementSystem == .metric ? 1000 : radius
+        return (distance / unit * 10).rounded() <= (radius / unit * 10).rounded()
+    }
 
     /// 2 km, or 1 mile where the locale uses miles.
     static func nearbyRadius(_ locale: Locale) -> (meters: CLLocationDistance, text: String) {

@@ -13,6 +13,8 @@ final class AskChat {
         var query: AskQuery?
         /// Nil while the answer is on its way.
         var reply: AskReply?
+        /// Where it was answered: the rows keep the distances the sentence gives.
+        var here: CLLocation?
         /// "Show all" was tapped.
         var showsAllRows = false
     }
@@ -35,11 +37,14 @@ final class AskChat {
     @ObservationIgnored private let location: Location
     /// The set Search shows, read again for every answer.
     @ObservationIgnored private let experiences: () -> [Experience]
+    @ObservationIgnored private let hiddenPast: () -> [Experience]
     @ObservationIgnored private var work: Task<Void, Never>?
 
-    init(interpreter: any AskInterpreter, location: Location, experiences: @escaping () -> [Experience]) {
+    init(interpreter: any AskInterpreter, location: Location, hiddenPast: @escaping () -> [Experience] = { [] },
+         experiences: @escaping () -> [Experience]) {
         self.interpreter = interpreter
         self.location = location
+        self.hiddenPast = hiddenPast
         self.experiences = experiences
     }
 
@@ -103,7 +108,7 @@ final class AskChat {
 
     private func answer(_ id: Turn.ID) async throws -> AskReply {
         let query = try await understand(id)
-        var finder = AskFinder(experiences: experiences(), here: location.current())
+        let finder = finder(for: id, here: location.current())
         guard finder.needsLocation(query) else { return finder.reply(to: query) }
 
         switch location.access() {
@@ -113,8 +118,12 @@ final class AskChat {
         }
         guard let here = await firstFix() else { return finder.noFix(query) }
         // The wait can outlast a change to what's saved.
-        finder = AskFinder(experiences: experiences(), here: here)
-        return finder.reply(to: query)
+        return self.finder(for: id, here: here).reply(to: query)
+    }
+
+    private func finder(for id: Turn.ID, here: CLLocation?) -> AskFinder {
+        if let index = turns.firstIndex(where: { $0.id == id }) { turns[index].here = here }
+        return AskFinder(experiences: experiences(), hiddenPast: hiddenPast(), here: here)
     }
 
     /// What the turn asks, from the model the first time and remembered for "Try again" and "Use my location".

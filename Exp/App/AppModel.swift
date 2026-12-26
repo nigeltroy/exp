@@ -98,11 +98,14 @@ final class AppModel {
         self.scanner = PhotoScanner()
         self.usage = UsageLedger()
         self.pipeline = ExperiencePipeline(preferences: preferences)
-        self.ask = AskChat(interpreter: Self.askInterpreter, location: AskChat.Location(location)) {
-            // The same set as Search: past events follow To-do's Past filter.
-            let all = (try? container.mainContext.fetch(FetchDescriptor<Experience>())) ?? []
-            return preferences.showPastEvents ? all : all.filter { !$0.isPast() }
-        }
+        // The same set as Search: past events follow To-do's Past filter.
+        let saved = { (try? container.mainContext.fetch(FetchDescriptor<Experience>())) ?? [] }
+        self.ask = AskChat(
+            interpreter: Self.askInterpreter,
+            location: AskChat.Location(location),
+            hiddenPast: { preferences.showPastEvents ? [] : saved().filter { $0.isPast() } },
+            experiences: { preferences.showPastEvents ? saved() : saved().filter { !$0.isPast() } }
+        )
         #if DEBUG
         self.tagging = PhotoTagging(container: container)
         #endif

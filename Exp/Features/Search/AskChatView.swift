@@ -1,4 +1,3 @@
-import CoreLocation
 import SwiftUI
 
 /// Questions and answers, oldest first. A new question goes to the top of the screen, under the title.
@@ -6,7 +5,6 @@ struct AskChatView: View {
     let chat: AskChat
     /// Everything saved, to look up the rows: one that's been deleted leaves its card.
     let experiences: [Experience]
-    let here: CLLocation?
     let ask: (String) -> Void
 
     /// Height between the title and the field: the newest turn is at least this tall, so it can reach the top.
@@ -19,7 +17,7 @@ struct AskChatView: View {
                 VStack(spacing: 28) {
                     ForEach(chat.turns) { turn in
                         let isNewest = turn.id == chat.turns.last?.id
-                        AskTurnView(turn: turn, rows: (turn.reply?.rows ?? []).compactMap { byID[$0] }, here: here,
+                        AskTurnView(turn: turn, rows: (turn.reply?.rows ?? []).compactMap { byID[$0] },
                                     showsFootnote: isNewest, isNewest: isNewest, ask: ask,
                                     showAll: { withAnimation(.snappy) { chat.showAllRows(in: turn.id) } },
                                     perform: chat.perform)
@@ -52,7 +50,6 @@ private struct AskTurnView: View {
 
     let turn: AskChat.Turn
     let rows: [Experience]
-    let here: CLLocation?
     let showsFootnote: Bool
     /// Only the newest answer's button works: it asks that question again.
     let isNewest: Bool
@@ -128,7 +125,7 @@ private struct AskTurnView: View {
                 if experience.id != shown.first?.id { divider }
                 NavigationLink(value: experience) {
                     HStack(spacing: 12) {
-                        ExperienceRow(experience: experience, here: here)
+                        ExperienceRow(experience: experience, here: turn.here)
                         AskChevron()
                     }
                     .multilineTextAlignment(.leading)

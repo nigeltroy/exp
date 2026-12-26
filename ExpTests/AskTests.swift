@@ -87,6 +87,31 @@ struct AskAnswerTests {
                 "The done one is closer, so the sentence says what it means")
     }
 
+    @Test func nearbyGoesByTheDistanceShown() {
+        let edge = Sample.answer("cafés near me", in: [Sample.place("Kiln Coffee", .cafe, 2_040)])
+        #expect(edge.text == "1 saved café within 2 km: Kiln Coffee, 2 km away.")
+        #expect(Sample.answer("cafés near me", in: [Sample.place("Kiln Coffee", .cafe, 2_070)]).text.hasPrefix("No saved cafés"))
+    }
+
+    @Test func eventsWithADateAreAnythingThatIsOn() {
+        #expect(Sample.answer("Any events this weekend?").rows == ["Harbour Lights Fair"])
+        #expect(Sample.answer("Any events?").text == "You haven’t saved any events.")
+        #expect(Sample.answer("What’s on this month?").rows == ["Harbour Lights Fair"])
+    }
+
+    @Test func hiddenPastEventsWereStillSaved() {
+        var finder = Sample.finder()
+        finder.hiddenPast = [Sample.place("Harbourfront Jazz", .concert, date: Sample.date(12, 1))]
+        let one = finder.reply(to: Sample.query("Any saved concerts?"))
+        #expect(Sample.plain(one.text) == "Harbourfront Jazz was on Tuesday, December 1.")
+        #expect(one.note == "To see it, turn on Past in To-do.")
+        finder.hiddenPast.append(Sample.place("Cellar Sessions", .concert, date: Sample.date(11, 9)))
+        let several = finder.reply(to: Sample.query("Any saved concerts?"))
+        #expect(several.text == "The concerts and shows you saved have passed.")
+        #expect(several.note == "To see them, turn on Past in To-do.")
+        #expect(finder.reply(to: Sample.query("hotels")).text == "You haven’t saved any places to stay.")
+    }
+
     @Test func milesWhereTheLocaleUsesThem() {
         for locale in ["en_US", "en_GB"] {
             let answer = Sample.answer("cafés near me", locale: locale)
@@ -166,6 +191,11 @@ struct AskAnswerTests {
     }
 
     @Test func aPlaceByName() {
+        let near = Sample.query("Is Juniper Table near me?", AskDraft(words: "Juniper Table", nearMe: true))
+        #expect(Sample.finder().reply(to: near).text.hasPrefix("You’ve saved Juniper Table,"))
+        #expect(Sample.finder(here: nil).needsLocation(near))
+        let sushi = [Sample.place("Sushi", .restaurant, 200), Sample.place("Sushi Lantern", .restaurant, 300)]
+        #expect(Sample.answer("any sushi places?", AskDraft(words: "sushi"), in: sushi).rows.count == 2)
         #expect(Sample.answer("Do I have Juniper Table?").text == "You’ve saved Juniper Table, 900 m away.")
         #expect(Sample.answer("When is Harbour Lights Fair?").text == "Harbour Lights Fair is on Saturday, December 26.")
     }
@@ -228,6 +258,8 @@ struct AskQueryTests {
         #expect(query == AskQuery(kinds: [.restaurant]))
         let french = Sample.query("Des restaurants près d'ici ?", AskDraft(kinds: ["restaurant"], nearMe: true))
         #expect(french.place == .here, "Without English words the model decides")
+        #expect(Sample.query("Was habe ich in der Nähe?", AskDraft(nearMe: true)).place == .here)
+        #expect(Sample.query("On a des restaurants par ici ?", AskDraft(nearMe: true, status: .toTry)).status == .toTry)
     }
 
     @Test func followUpsKeepWhatTheyDontReplace() {
@@ -238,6 +270,55 @@ struct AskQueryTests {
         #expect(Sample.query("Only ones I haven’t tried", after: context) == AskQuery(kinds: [.restaurant], place: .here, status: .toTry))
         #expect(Sample.query("Show me all my bars", AskDraft(continues: true), after: context) == AskQuery(kinds: [.bar]), "A new question")
         #expect(Sample.query("When does it open?", AskDraft(subject: .hours), after: context).named == [Sample.places[0].id])
+    }
+
+    @Test func anAreaCanHoldAKindWord() {
+        let market = Sample.query("What do I have in Kensington Market?", AskDraft(area: "Kensington Market"))
+        #expect(market == AskQuery(place: .area("Kensington Market")))
+        #expect(Sample.query("Restaurants in Queen’s Park", AskDraft(area: "Queen’s Park")) == AskQuery(kinds: [.restaurant], place: .area("Queen’s Park")))
+        #expect(Sample.query("cafés in The Beaches", AskDraft(area: "The Beaches")) == AskQuery(kinds: [.cafe], place: .area("The Beaches")))
+        #expect(Sample.query("Any markets?", AskDraft(area: "markets")) == AskQuery(kinds: [.market]), "Not an area")
+        #expect(Sample.query("cafés in the area", AskDraft(area: "the area")) == AskQuery(kinds: [.cafe], place: .here))
+        #expect(Sample.query("markets in January", AskDraft(area: "January")) == AskQuery(kinds: [.market], dates: .month(1)))
+    }
+
+    @Test func aDayDoesntNarrowKindsThatHaveNone() {
+        #expect(Sample.query("Which restaurants are open tonight?", AskDraft(subject: .hours)) == AskQuery(kinds: [.restaurant], asksWhatsOpen: true))
+        #expect(Sample.query("somewhere to eat on Sunday") == AskQuery(kinds: [.restaurant, .cafe, .bakery]))
+        #expect(Sample.query("markets on Sunday").dates == .weekday(1))
+    }
+
+    @Test func hoursAreForOnePlace() {
+        let sushi = AskDraft(subject: .hours, words: "sushi")
+        #expect(Sample.query("Any sushi places open now near me?", sushi) == AskQuery(words: "sushi", place: .here, asksWhatsOpen: true))
+        let kitchens = Sample.answer("When does Kitchen open?", AskDraft(subject: .hours, words: "Kitchen"))
+        #expect(kitchens.rows == ["Saltwick Kitchen", "Marrow Kitchen"], "Two fit, so both are listed")
+        #expect(kitchens.reply.note?.hasPrefix("exp. can’t tell what’s open now") == true)
+        #expect(Sample.answer("When does Saltwick open?", AskDraft(subject: .hours, words: "Saltwick")).text.hasPrefix("The hours you saved"))
+    }
+
+    @Test func aSavedNameDoesntAddItsKind() {
+        for area in ["", "Kiln Coffee"] {
+            let query = Sample.query("Restaurants near Kiln Coffee", AskDraft(words: "Kiln Coffee", area: area))
+            #expect(query == AskQuery(kinds: [.restaurant]))
+        }
+    }
+
+    @Test func hoursSkipADeletedPlace() {
+        let first = Sample.query("Any saved restaurants around here?")
+        let left = Array(Sample.places.dropFirst())
+        let context = AskContext(question: "", query: first, rows: [Sample.places[0].id, Sample.places[1].id])
+        #expect(Sample.query("When does it open?", AskDraft(subject: .hours), after: context, in: left).named == [Sample.places[1].id])
+        let gone = AskContext(question: "", query: first, rows: [Sample.places[0].id])
+        #expect(Sample.query("When does it open?", AskDraft(subject: .hours), after: gone, in: left)
+                == AskQuery(kinds: [.restaurant], place: .here, asksWhatsOpen: true), "The rest of what was asked")
+    }
+
+    @Test func notBelongsToItsVerb() {
+        #expect(Sample.query("Restaurants I’ve been to, not far from here").status == .done)
+        for question in ["Which cafés haven’t I tried?", "cafés I have not yet been to", "cafés I’ve never visited", "cafés I haven’t been to yet"] {
+            #expect(Sample.query(question).status == .toTry, "\(question)")
+        }
     }
 
     @Test func days() {
@@ -360,6 +441,7 @@ struct AskChatTests {
         chat.perform(.tryAgain)
         await chat.finish()
         #expect(chat.turns[1].reply?.rows.count == 1)
+        #expect(chat.turns[1].here === Sample.here, "The rows keep the distances of the answer")
 
         place.access = .denied
         chat.ask("Show me all my places to stay near me")
