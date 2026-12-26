@@ -131,7 +131,3 @@ struct SiriWriter {
             .replacingOccurrences(of: "exp. read these from your photo", with: "They were read from your photo")
     }
 }
-
-private extension String {
-    nonisolated var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() }
-}

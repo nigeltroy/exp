@@ -1,5 +1,6 @@
 import AppIntents
 import Foundation
+import SwiftUI
 
 /// The kinds Siri can find nearby. Not films, which have no place, nor Other. The titles are `ExperienceCategory.plural`,
 /// written out because Xcode reads them from the source; a test keeps the two the same.
