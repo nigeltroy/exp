@@ -77,6 +77,7 @@ nonisolated enum TagRules {
         if stage == .skipped {
             let unseen = " The AI never saw it."
             guard let hasFace = trace.hasFace else { return "An earlier version of the filter skipped it." + unseen }
+            if PhotoFilter.showsExp(trace.words) { return "A screenshot of exp. itself." + unseen }
             if trace.isScreenshot == true { return "A screenshot with \(count == 0 ? "no words" : "only \(words)")." + unseen }
             if hasFace { return "There’s a face in it." + unseen }
             return (count == 0 ? "No words" : "Only \(words)")
@@ -93,7 +94,8 @@ nonisolated enum TagRules {
             case .labels(let labels):
                 text = "Passed the filter on: \(labels.prefix(3).map(PhotoTagRecord.cleanTag).joined(separator: ", "))."
             case .words: text = "Passed the filter on \(words)."
-            // Read before, and worked out again since by a filter that would skip it.
+            // Read before, by a filter that let it through or before one kept a trace.
+            case nil where stage == .nothingFound: text = "Passed an earlier version of the filter."
             case nil: return "Found earlier. The filter would skip it now."
             }
         }
@@ -108,13 +110,15 @@ nonisolated enum TagRules {
         let count = wordCount(trace.words)
         let matches = PhotoFilter.matchingLabels(trace.labels)
         return (trace.isScreenshot == true ? "screenshot, " : "")
+            + (PhotoFilter.showsExp(trace.words) ? "exp. itself, " : "")
             + "\(count) \(count == 1 ? "word" : "words"), "
             + (hasFace ? "a face, " : "")
             + (matches.isEmpty ? "no matching label" : "matching labels: " + matches.joined(separator: ", "))
     }
 
-    /// 1 is the filter before it looked for faces, 2 is this one. Corrections to one say nothing about the other.
-    static func filterVersion(_ trace: PhotoTraceRecord) -> Int { trace.hasFace == nil ? 1 : 2 }
+    /// 1 is the filter before it looked for faces. 3 is this one: a trace with a face check has all it needs, so the
+    /// export gives today's answer even if 2, which let pictures of exp. itself through, judged the photo.
+    static func filterVersion(_ trace: PhotoTraceRecord) -> Int { trace.hasFace == nil ? 1 : 3 }
 
     /// The answer of the filter in `filterVersion`. For version 1, whether the photo got past it.
     static func passedFilter(_ trace: PhotoTraceRecord) -> Bool {
@@ -123,7 +127,7 @@ nonisolated enum TagRules {
 
     /// What the filter says now.
     private static func pass(_ trace: PhotoTraceRecord) -> PhotoFilter.Pass? {
-        PhotoFilter.pass(words: wordCount(trace.words), labels: trace.labels, hasFace: trace.hasFace == true,
+        PhotoFilter.pass(text: trace.words, labels: trace.labels, hasFace: trace.hasFace == true,
                          isScreenshot: trace.isScreenshot == true)
     }
 }

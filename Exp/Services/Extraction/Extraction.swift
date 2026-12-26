@@ -136,7 +136,8 @@ nonisolated enum ExtractionPrompt {
     - a list or library of films or shows that doesn't single one out
     - practical text: Wi-Fi, parking rates, tickets, boarding passes, receipts, claims, rides, food orders, inboxes, \
     messages, weather, app settings
-    - screenshots of exp. itself: its map, or its list of saved experiences
+    - screenshots of exp. itself, even though they name real places: its map, its list of saved experiences, or the \
+    page of one, with rows such as "What it is" and "Found"
     For each, give its proper name, a 2 to 4 word summary of what it is or sells (for example \
     "Furniture store" or "T-shirt brand"), a category, and any address, opening hours or event date that is visible \
     for that one.
@@ -232,8 +233,7 @@ nonisolated enum VisionAnalyzer {
 
     /// Whether the AI should read this photo.
     static func isCandidate(_ result: Result, isScreenshot: Bool) -> Bool {
-        PhotoFilter.pass(words: PhotoFilter.wordCount(result.text), labels: result.allLabels,
-                         hasFace: result.hasFace, isScreenshot: isScreenshot) != nil
+        PhotoFilter.pass(text: result.text, labels: result.allLabels, hasFace: result.hasFace, isScreenshot: isScreenshot) != nil
     }
 }
 

@@ -32,11 +32,19 @@ from pathlib import Path
 PHOTO_FILTER = Path(__file__).resolve().parents[2] / "Exp/Services/Extraction/PhotoFilter.swift"
 # The Swift that `Filter` copies, by function. If Swift's changes, both have to be changed with it.
 COPIED = {
-    "pass": "if isScreenshot { return words >= screenshotWords ? .screenshot : nil } guard !hasFace else { return nil } "
+    "pass": "if showsExp(text) { return nil } let words = wordCount(text) if isScreenshot { return words >= screenshotWords ? .screenshot : nil } guard !hasFace else { return nil } "
             "let matches = matchingLabels(labels) if !matches.isEmpty { return .labels(matches) } "
             "return words >= photoWords ? .words : nil",
     "matchingLabels": "labels.filter { label in (label.confidence >= printedThreshold && printedLabels.contains(label.name)) "
                       "|| (label.confidence >= placeThreshold && placeHints.contains { label.name.contains($0) }) }.map(\\.name)",
+    "showsExp": 'let lines = Set(text.map(letters)) let all = letters(text.joined()) '
+                'if expPhrases.contains(where: { all.contains(letters($0)) }) { return true } '
+                'if all.contains(letters(expTabs.joined())) { return true } '
+                '// With the wordmark on the Map, one tab can be misread. '
+                'let tabs = expTabs.filter { lines.contains(letters($0)) }.count '
+                'if tabs == expTabs.count || (tabs == expTabs.count - 1 && lines.contains("exp")) { return true } '
+                'return lines.contains("whatitis") && (lines.contains("found") || lines.contains("exp"))',
+    "letters": "text.lowercased().filter { $0.isLetter || $0.isNumber }",
     "wordCount": 'text.joined(separator: " ").split(whereSeparator: \\.isWhitespace).count',
 }
 FORMAT = 1
@@ -48,6 +56,10 @@ class ScoreError(Exception):
 
 
 # MARK: The filter
+
+def letters(text):
+    return "".join(c for c in text.lower() if c.isalnum())
+
 
 class Filter:
     """PhotoFilter, with its numbers and labels read from the Swift."""
@@ -73,9 +85,21 @@ class Filter:
         self.screenshot_words, self.photo_words = number("screenshotWords"), number("photoWords")
         self.printed_threshold, self.place_threshold = number("printedThreshold"), number("placeThreshold")
         self.printed_labels, self.place_hints = strings("printedLabels"), strings("placeHints")
+        self.exp_phrases, self.exp_tabs = strings("expPhrases"), strings("expTabs")
 
     def words(self, photo):
         return sum(len(line.split()) for line in photo["exp"]["words"])
+
+    def shows_exp(self, photo):
+        """A picture of exp. itself."""
+        text = photo["exp"]["words"]
+        lines, everything = {letters(line) for line in text}, letters("".join(text))
+        if any(letters(phrase) in everything for phrase in self.exp_phrases) or letters("".join(self.exp_tabs)) in everything:
+            return True
+        tabs = sum(letters(tab) in lines for tab in self.exp_tabs)
+        if tabs == len(self.exp_tabs) or (tabs == len(self.exp_tabs) - 1 and "exp" in lines):
+            return True
+        return "whatitis" in lines and ("found" in lines or "exp" in lines)
 
     def matches(self, photo):
         """The matching labels. Exported confidences are rounded to 3 decimals, so one just under a threshold can
@@ -85,6 +109,8 @@ class Filter:
                 or (l["confidence"] >= self.place_threshold and any(hint in l["name"] for hint in self.place_hints))]
 
     def now(self, photo, faces_allowed=False):
+        if self.shows_exp(photo):
+            return False
         if photo["kind"] == "screenshot":
             return self.words(photo) >= self.screenshot_words
         if photo["exp"]["filter"].get("face") and not faces_allowed:
@@ -214,7 +240,7 @@ def report(photos, filter_, list_photos=False):
               f"{len(filtered) - len(scored)} with no answer, {len(photos) - len(filtered)} shared or not checked.", ""]
 
     different = [p["id"] for p in filtered
-                 if p["exp"]["filter"].get("version") == 2 and p["exp"]["filter"]["passed"] != filter_.now(p)]
+                 if p["exp"]["filter"].get("version") == 3 and p["exp"]["filter"]["passed"] != filter_.now(p)]
     if different:
         lines += [f"Note: the filter in this checkout answers differently from the exporting app on {len(different)}: "
                   + ", ".join(different), ""]
