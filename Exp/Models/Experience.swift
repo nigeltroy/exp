@@ -121,7 +121,7 @@ final class Experience {
 
     /// Search: every word typed is somewhere in the name, summary, category or address.
     func matches(query: String) -> Bool {
-        let haystack = ([name, summary, category.rawValue, category.label, address ?? ""] + category.searchWords)
+        let haystack = ([name, summary, category.rawValue, category.label, shownAddress ?? ""] + category.searchWords)
             .joined(separator: " ")
         return query.split(whereSeparator: \.isWhitespace).allSatisfy { haystack.localizedStandardContains($0) }
     }

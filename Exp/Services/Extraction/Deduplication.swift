@@ -212,8 +212,11 @@ enum DuplicateFinder {
         return saved.first { experience in
             let samePlace = key.placeID != nil && experience.placeID == key.placeID
             guard samePlace || NameMatch.isSameName(key.name, experience.name) else { return false }
+            // Made a film by hand (photo tagging), it may still have the kind it was read as. A rescan that now reads it
+            // as something to watch has found the same film; one that reads it as before still matches its kind.
+            let kind = experience.category == .film && key.kind == .watch ? .watch : experience.kind
             var other = DuplicateKey(name: experience.name, category: experience.category, coordinate: experience.coordinate,
-                                     placeID: experience.placeID, eventDate: experience.eventDate, kind: experience.kind)
+                                     placeID: experience.placeID, eventDate: experience.eventDate, kind: kind)
             var candidate = key
             // The image only matters for goods and when there's no place to compare, so it's worked out only for those.
             if candidate.kind == .goods || candidate.coordinate == nil || other.coordinate == nil,

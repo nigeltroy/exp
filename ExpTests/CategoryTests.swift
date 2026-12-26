@@ -81,6 +81,7 @@ struct NewCategoryTests {
         #expect(film.mapCoordinate == nil && film.shownAddress == nil && film.distance(from: here) == nil)
         #expect(film.rowDetail(here: here) == "Film & TV")
         #expect(film.doneButtonTitle == "I’ve watched this")
+        #expect(!film.matches(query: "nowhere"), "Search doesn't find it by an address it doesn't show")
         film.isDone = true
         #expect(film.doneButtonTitle == "Mark as not done")
 
@@ -116,6 +117,23 @@ struct NewCategoryTests {
         #expect(existing(.bakery)?.id == saved.id)
         #expect(existing(.restaurant)?.id == saved.id)
         #expect(existing(.bar) == nil && existing(.furniture) == nil)
+    }
+
+    /// Saved as a place before exp. knew films, then corrected to Film & TV in photo tagging.
+    @Test func aFilmCorrectedByHandIsFoundAgain() throws {
+        let context = try makeContext()
+        let saved = Experience(name: "The Last Lighthouse", summary: "Film", category: .other, source: .photo)
+        context.insert(saved)
+        try context.save()
+        func existing(_ category: ExperienceCategory, _ kind: FindKind) -> Experience? {
+            DuplicateFinder.existing(matching: DuplicateKey(name: "The Last Lighthouse", category: category, kind: kind),
+                                     featurePrint: nil, in: context)
+        }
+        #expect(existing(.film, .watch) == nil, "A place with a film's name")
+        saved.category = .film
+        #expect(existing(.film, .watch)?.id == saved.id)
+        #expect(existing(.other, .place)?.id == saved.id, "Read as before")
+        #expect(existing(.restaurant, .place) == nil)
     }
 }
 
