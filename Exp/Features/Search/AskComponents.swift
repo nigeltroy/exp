@@ -106,8 +106,8 @@ struct AskQuestionBubble: View {
             .padding(.vertical, 10)
             .background(Color.tintStrong, in: .rect(cornerRadius: 20, style: .continuous))
             .containerRelativeFrame(.horizontal, alignment: .trailing) { width, _ in
-                // 83% of the width inside the gutters: 290 of 350.
-                (width - 40) * 0.83
+                // The text is at most 83% of the width inside the gutters, 290 of 350, plus its padding.
+                (width - 40) * 0.83 + 32
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
             .accessibilityLabel("You asked: \(text)")

@@ -50,6 +50,7 @@ struct SearchTab: View {
                 if chat.isOpen {
                     ToolbarItem(placement: .topBarLeading) {
                         Button("Close", systemImage: "xmark", action: closeChat)
+                            .tint(Color.ink)
                             .accessibilityIdentifier("ask.close")
                     }
                 }
@@ -58,7 +59,8 @@ struct SearchTab: View {
                 ExperienceDetailView(experience: experience)
             }
         }
-        .searchable(text: $query, isPresented: $isSearching, prompt: prompt)
+        // Always: otherwise the field scrolls away with a long answer, and with it the way to ask a follow-up.
+        .searchable(text: $query, isPresented: $isSearching, placement: .navigationBarDrawer(displayMode: .always), prompt: prompt)
         // The chat's title and close button stay while a follow-up is typed.
         .searchPresentationToolbarBehavior(chat.isOpen ? .avoidHidingContent : .automatic)
         .onSubmit(of: .search, submit)

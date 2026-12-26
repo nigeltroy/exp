@@ -67,7 +67,7 @@ final class AskUITests: XCTestCase {
         sleep(1)  // The scroll settles.
         let question = app.staticTexts["You asked: What about cafés?"]
         XCTAssertTrue(question.exists)
-        XCTAssertLessThan(question.frame.minY, 200, "A new question goes to the top")
+        XCTAssertLessThan(question.frame.minY, field.frame.maxY + 50, "A new question goes to the top, under the field")
         snapshot("Ask – follow-up")
 
         type("Show me all my restaurants\n")

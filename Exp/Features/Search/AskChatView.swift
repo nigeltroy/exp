@@ -9,6 +9,8 @@ struct AskChatView: View {
 
     /// Height between the title and the field: the newest turn is at least this tall, so it can reach the top.
     @State private var visibleHeight: CGFloat = 0
+    /// The question held at the top while the keyboard leaves and the answer arrives, until the person scrolls.
+    @State private var pinned: AskChat.Turn.ID?
 
     var body: some View {
         let byID = Dictionary(experiences.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -36,7 +38,14 @@ struct AskChatView: View {
             }
             .onChange(of: chat.turns.last?.id) { _, id in
                 guard let id, chat.turns.count > 1 else { return }
+                pinned = id
                 withAnimation(.snappy) { proxy.scrollTo(id, anchor: .top) }
+            }
+            .onChange(of: visibleHeight) {
+                if let pinned { proxy.scrollTo(pinned, anchor: .top) }
+            }
+            .onScrollPhaseChange { _, phase in
+                if phase == .interacting { pinned = nil }
             }
         }
         .background(.white)
