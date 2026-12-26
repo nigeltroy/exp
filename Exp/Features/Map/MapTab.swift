@@ -36,7 +36,7 @@ struct MapTab: View {
         Map(position: $position, selection: $selected) {
             UserAnnotation()
             ForEach(experiences) { experience in
-                if let coordinate = experience.coordinate {
+                if let coordinate = experience.mapCoordinate {
                     Annotation(experience.name, coordinate: coordinate, anchor: .bottom) {
                         ExperiencePin(category: experience.category)
                     }
@@ -148,7 +148,7 @@ struct MapTab: View {
     /// Without a location fix and with nothing saved, `.automatic` frames an empty patch of map
     /// (a blank grid). Open on the user's country instead, then follow them once a fix arrives.
     private var fallbackCamera: MapCameraPosition {
-        experiences.contains { $0.coordinate != nil } ? .automatic : fallback
+        experiences.contains { $0.mapCoordinate != nil } ? .automatic : fallback
     }
 
     private func applyFallbackIfNeeded() async {
@@ -428,9 +428,7 @@ struct ExperiencePin: View {
             .frame(width: 34, height: 34)
             .rotationEffect(.degrees(-45))
             .overlay {
-                Image(systemName: category.systemImage)
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(.white)
+                CategoryGlyph(category: category, font: .system(size: 14, weight: .bold), assetSize: 16)
             }
             .overlay {
                 UnevenRoundedRectangle(topLeadingRadius: 17, bottomLeadingRadius: 4, bottomTrailingRadius: 17, topTrailingRadius: 17)

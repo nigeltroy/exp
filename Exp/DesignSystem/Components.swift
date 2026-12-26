@@ -90,11 +90,30 @@ struct CategoryDot: View {
             .fill(category.color)
             .frame(width: size, height: size)
             .overlay {
-                Image(systemName: category.systemImage)
-                    .font(.system(size: size * 0.47, weight: .semibold))
-                    .foregroundStyle(.white)
+                CategoryGlyph(category: category, font: .system(size: size * 0.47, weight: .semibold), assetSize: size * 0.5)
             }
             .accessibilityHidden(true)
+    }
+}
+
+/// A category's white glyph: an SF Symbol in `font`, or an image of its own in a square of `assetSize`.
+struct CategoryGlyph: View {
+    let category: ExperienceCategory
+    let font: Font
+    let assetSize: CGFloat
+
+    var body: some View {
+        Group {
+            if let asset = category.glyphAsset {
+                Image(asset)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: assetSize, height: assetSize)
+            } else if let symbol = category.systemImage {
+                Image(systemName: symbol).font(font)
+            }
+        }
+        .foregroundStyle(.white)
     }
 }
 

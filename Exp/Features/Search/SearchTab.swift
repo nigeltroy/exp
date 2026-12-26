@@ -14,13 +14,8 @@ struct SearchTab: View {
     @State private var query = ""
 
     private var results: [Experience] {
-        let terms = query.split(whereSeparator: \.isWhitespace).map(String.init)
-        guard !terms.isEmpty else { return [] }
-        return experiences.filter { experience in
-            let haystack = [experience.name, experience.summary, experience.category.rawValue, experience.category.label, experience.address ?? ""]
-                .joined(separator: " ")
-            return terms.allSatisfy { haystack.localizedStandardContains($0) }
-        }
+        guard query.contains(where: { !$0.isWhitespace }) else { return [] }
+        return experiences.filter { $0.matches(query: query) }
     }
 
     var body: some View {

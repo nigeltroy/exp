@@ -11,7 +11,7 @@ struct ReportTests {
         let on = ReportReason.allCases.filter(\.removesByDefault)
         #expect(on == [.notPlace, .duplicate])
         #expect(ReportReason.allCases.count == 7)
-        #expect(ReportReason(rawValue: "notPlace")?.title == "Not a place or event")
+        #expect(ReportReason(rawValue: "notPlace")?.title(for: .cafe) == "Not a place or event")
     }
 
     @Test func undoBringsBackEverythingStored() throws {
@@ -26,6 +26,7 @@ struct ReportTests {
         original.sharedImageID = "share-1"
         original.foundBy = "claude"
         original.isDone = true
+        original.kind = .goods
         context.insert(original)
         let report = ExperienceReport(experienceID: original.id, photoLocalIdentifier: "A", reason: .notPlace,
                                       details: "A poster", provider: "apple", removed: true)
@@ -54,6 +55,7 @@ struct ReportTests {
         #expect(back.foundBy == "claude")
         #expect(back.thumbnail == Data([1, 2]))
         #expect(back.isDone)
+        #expect(back.kind == .goods)
         #expect(try context.fetchCount(FetchDescriptor<ExperienceReport>()) == 0)
     }
 }

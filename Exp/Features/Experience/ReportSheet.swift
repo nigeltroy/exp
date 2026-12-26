@@ -21,17 +21,17 @@ struct ReportSheet: View {
             List {
                 Section { summary }
                 Section {
-                    ForEach(ReportReason.allCases) { option in
+                    ForEach(ReportReason.options(for: experience.category)) { option in
                         Button {
                             reason = option
                             remove = option.removesByDefault
                         } label: {
                             HStack {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(option.title)
+                                    Text(option.title(for: experience.category))
                                         .font(.bodyMedium)
                                         .foregroundStyle(Color.ink)
-                                    if let subtitle = option.subtitle {
+                                    if let subtitle = option.subtitle(for: experience.category) {
                                         Text(subtitle)
                                             .font(.captionSmall)
                                             .foregroundStyle(Color.muted)
@@ -92,7 +92,7 @@ struct ReportSheet: View {
                     Toggle(isOn: $remove) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Remove from exp.").font(.bodyMedium).foregroundStyle(Color.ink)
-                            Text("Takes it off your map and To-do").font(.captionSmall).foregroundStyle(Color.muted)
+                            Text(experience.category.hasPlace ? "Takes it off your map and To-do" : "Takes it off To-do").font(.captionSmall).foregroundStyle(Color.muted)
                         }
                     }
                     .tint(.cobalt)
@@ -204,7 +204,7 @@ extension Experience {
         var latitude: Double?, longitude: Double?, openingHours: String?, eventDate: Date?, sourceRaw: String
         var sourceAssetID: String?, moreSourceAssetIDs: [String], sourceURL: URL?, thumbnail: Data?
         var placeID: String?, featurePrint: Data?, createdAt: Date, isDone: Bool, doneAt: Date?
-        var sharedImageID: String?, foundBy: String?
+        var sharedImageID: String?, foundBy: String?, kindRaw: String
     }
 
     var storedValues: StoredValues {
@@ -212,7 +212,8 @@ extension Experience {
                      latitude: latitude, longitude: longitude, openingHours: openingHours, eventDate: eventDate,
                      sourceRaw: sourceRaw, sourceAssetID: sourceAssetID, moreSourceAssetIDs: moreSourceAssetIDs,
                      sourceURL: sourceURL, thumbnail: thumbnail, placeID: placeID, featurePrint: featurePrint,
-                     createdAt: createdAt, isDone: isDone, doneAt: doneAt, sharedImageID: sharedImageID, foundBy: foundBy)
+                     createdAt: createdAt, isDone: isDone, doneAt: doneAt, sharedImageID: sharedImageID, foundBy: foundBy,
+                     kindRaw: kindRaw)
     }
 
     convenience init(restoring values: StoredValues) {
@@ -236,5 +237,6 @@ extension Experience {
         doneAt = values.doneAt
         sharedImageID = values.sharedImageID
         foundBy = values.foundBy
+        kindRaw = values.kindRaw
     }
 }

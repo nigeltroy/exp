@@ -171,6 +171,7 @@ nonisolated enum DuplicateRules {
         // No two places to compare: the same name counts when it's the same kind of thing, or the two photos
         // show the same thing.
         let sameKind = new.category == existing.category || new.category == .other || existing.category == .other
+            || (new.category.isEatery && existing.category.isEatery)
         let similarImage = (new.imageDistance ?? .infinity) <= similarImageDistance
         return sameKind || similarImage
     }

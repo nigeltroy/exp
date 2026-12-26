@@ -15,7 +15,7 @@ nonisolated struct GeneratedExperience {
     @Guide(description: "What it is or sells in 2 to 4 words, e.g. Furniture store")
     var summary: String
 
-    @Guide(.anyOf(["restaurant", "cafe", "bar", "shop", "clothing", "jewelry", "furniture", "beauty", "market", "concert", "event", "culture", "outdoors", "activity", "other"]))
+    @Guide(.anyOf(ExtractedExperience.categories))
     var category: String
 
     @Guide(description: "Street address if visible, otherwise an empty string")

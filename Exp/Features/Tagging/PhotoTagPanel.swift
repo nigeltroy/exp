@@ -498,7 +498,7 @@ private struct FindRow<Pill: View>: View {
     }
 }
 
-/// The category pill: opens the 15 categories, and "Not an experience" for something exp. found.
+/// The category pill: opens every category, and "Not an experience" for something exp. found.
 private struct CategoryMenu: View {
     let name: String
     let label: String

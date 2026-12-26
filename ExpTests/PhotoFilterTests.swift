@@ -116,7 +116,7 @@ struct FindKindTests {
     }
 
     @Test func aFilmIsNotARestaurantWithItsName() {
-        let film = DuplicateKey(name: "Casablanca", category: .other, kind: .watch)
+        let film = DuplicateKey(name: "Casablanca", category: .film, kind: .watch)
         #expect(!DuplicateRules.isDuplicate(film, of: DuplicateKey(name: "Casablanca", category: .restaurant)))
         #expect(DuplicateRules.isDuplicate(film, of: film))
         #expect(ExtractedExperience.usable([find("Casablanca", .watch), find("Casablanca", .place, category: "restaurant")]).count == 2)

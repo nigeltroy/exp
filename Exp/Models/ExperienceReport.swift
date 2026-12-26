@@ -60,9 +60,14 @@ nonisolated enum ReportReason: String, CaseIterable, Identifiable, Sendable {
 
     var id: String { rawValue }
 
-    var title: String {
+    /// The reasons that make sense for an experience: a film has no place or date to get wrong.
+    static func options(for category: ExperienceCategory) -> [ReportReason] {
+        category == .film ? allCases.filter { $0 != .place && $0 != .date } : allCases
+    }
+
+    func title(for category: ExperienceCategory) -> String {
         switch self {
-        case .notPlace: "Not a place or event"
+        case .notPlace: category == .film ? "Not a film or show" : "Not a place or event"
         case .place: "Wrong place on the map"
         case .name: "Wrong name or details"
         case .category: "Wrong category"
@@ -72,8 +77,9 @@ nonisolated enum ReportReason: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    var subtitle: String? {
-        self == .notPlace ? "Nothing here to go to or try" : nil
+    func subtitle(for category: ExperienceCategory) -> String? {
+        guard self == .notPlace else { return nil }
+        return category == .film ? "Nothing here to watch" : "Nothing here to go to or try"
     }
 
     var detailsPlaceholder: String {
