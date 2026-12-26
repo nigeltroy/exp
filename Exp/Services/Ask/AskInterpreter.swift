@@ -48,6 +48,12 @@ nonisolated enum AskAvailability: Equatable, Sendable {
     }
 }
 
+/// The values the model picks from. Outside `GeneratedAsk`, because its macros can't refer to the type they build.
+nonisolated enum AskChoices {
+    static let kinds = ExperienceCategory.allCases.filter { $0 != .other }.map(\.rawValue)
+    static let dates = ["none", "today", "tonight", "tomorrow", "this week", "this weekend"] + AskDates.months.map(\.capitalized)
+}
+
 /// Guided-generation schema for one question.
 @Generable(description: "What a question about someone's saved places, events and films asks for")
 nonisolated struct GeneratedAsk {
@@ -55,7 +61,7 @@ nonisolated struct GeneratedAsk {
            .anyOf(["saved", "hours", "other"]))
     var about: String
 
-    @Guide(description: "The kinds asked for. Empty if no kind is asked for", .maximumCount(4), .element(.anyOf(GeneratedAsk.kinds)))
+    @Guide(description: "The kinds asked for. Empty if no kind is asked for", .maximumCount(4), .element(.anyOf(AskChoices.kinds)))
     var kinds: [String]
 
     @Guide(description: "A dish, style or name to look for, copied from the question, e.g. sushi. Otherwise an empty string")
@@ -67,7 +73,7 @@ nonisolated struct GeneratedAsk {
     @Guide(description: "The street, neighbourhood or city named in the question, copied from it. Otherwise an empty string")
     var area: String
 
-    @Guide(description: "The days asked about, or none", .anyOf(GeneratedAsk.dates))
+    @Guide(description: "The days asked about, or none", .anyOf(AskChoices.dates))
     var dates: String
 
     @Guide(description: "toTry: only ones they haven't been to. done: only ones they have been to. Otherwise any", .anyOf(["any", "toTry", "done"]))
@@ -75,9 +81,6 @@ nonisolated struct GeneratedAsk {
 
     @Guide(description: "True only if the question makes no sense without the earlier question, e.g. What about cafés?")
     var continues: Bool
-
-    static let kinds = ExperienceCategory.allCases.filter { $0 != .other }.map(\.rawValue)
-    static let dates = ["none", "today", "tonight", "tomorrow", "this week", "this weekend"] + AskDates.months.map(\.capitalized)
 }
 
 nonisolated struct AppleAskInterpreter: AskInterpreter {
