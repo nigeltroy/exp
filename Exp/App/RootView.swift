@@ -25,10 +25,11 @@ enum AppTab: Hashable {
 
 /// Native iOS 27 TabView: Map, To-do and Settings in the glass bar, Search as the separate round search tab.
 struct MainTabView: View {
-    @State private var selection: AppTab = .map
+    @Environment(AppModel.self) private var model
 
     var body: some View {
-        TabView(selection: $selection) {
+        @Bindable var model = model
+        TabView(selection: $model.tab) {
             Tab("Map", systemImage: "map", value: AppTab.map) {
                 MapTab()
             }

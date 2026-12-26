@@ -31,6 +31,7 @@
     "AskUITests/testLocationNotAskedOffAndNoFix": ["SearchTab", "AskChatView"],
     "AskUITests/testWithoutAppleIntelligenceSearchIsAsBefore": ["SearchTab"],
     "AskUITests/testADeletedExperienceLeavesTheAnswer": ["SearchTab", "AskChatView", "ExperienceDetailView"],
+    "AskUITests/testOpenedFromSiri": ["MapTab", "SearchTab", "AskChatView", "ExperienceDetailView"],
     "AskUITests/testLargeText": ["SearchTab", "AskChatView"],
 
     "LookbackUITests/testHowFarBackListAndConfirmation": ["SettingsTab", "LookbackView", "SourcesStep", "LookbackCard"],

@@ -1,3 +1,4 @@
+import AppIntents
 import SwiftUI
 import SwiftData
 import UserNotifications
@@ -24,6 +25,9 @@ struct ExpApp: App {
         CategoryMove.runOnce(in: container.mainContext)
         let model = AppModel(container: container)
         _model = State(initialValue: model)
+        // Siri can start exp. without showing it, so its intents get the model here rather than from a view.
+        AppDependencyManager.shared.add(dependency: model)
+        ExpShortcuts.updateAppShortcutParameters()
 
         AppAppearance.configure()
         BackgroundWork.register(

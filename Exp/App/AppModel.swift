@@ -16,6 +16,12 @@ final class AppModel {
     let usage: UsageLedger
     /// Questions in Search. Here rather than in the tab, so it lasts as long as the app.
     let ask: AskChat
+    /// Answers Siri's shortcuts, with the same saved set and model as `ask`.
+    let siri: SiriService
+    /// The tab on screen.
+    var tab: AppTab = .map
+    /// Opened from Siri and waiting for Search to show it.
+    var searchLink: SiriLink?
     let container: ModelContainer
     #if DEBUG
     /// Settings › Developer › Photo tagging.
@@ -100,12 +106,12 @@ final class AppModel {
         self.pipeline = ExperiencePipeline(preferences: preferences)
         // The same set as Search: past events follow To-do's Past filter.
         let saved = { (try? container.mainContext.fetch(FetchDescriptor<Experience>())) ?? [] }
-        self.ask = AskChat(
-            interpreter: Self.askInterpreter,
-            location: AskChat.Location(location),
-            hiddenPast: { preferences.showPastEvents ? [] : saved().filter { $0.isPast() } },
-            experiences: { preferences.showPastEvents ? saved() : saved().filter { !$0.isPast() } }
-        )
+        let hiddenPast = { preferences.showPastEvents ? [] : saved().filter { $0.isPast() } }
+        let shown = { preferences.showPastEvents ? saved() : saved().filter { !$0.isPast() } }
+        let interpreter = Self.askInterpreter
+        let place = AskChat.Location(location)
+        self.ask = AskChat(interpreter: interpreter, location: place, hiddenPast: hiddenPast, experiences: shown)
+        self.siri = SiriService(interpreter: interpreter, location: place, hiddenPast: hiddenPast, experiences: shown)
         #if DEBUG
         self.tagging = PhotoTagging(container: container)
         #endif
@@ -154,6 +160,9 @@ final class AppModel {
         if UserDefaults.standard.bool(forKey: "uitest.seedMissingPhoto") { seedMissingPhotoForUITests() }
         if UserDefaults.standard.bool(forKey: "uitest.seedTagging") { tagging.seedForUITests() }
         #endif
+        #if DEBUG
+        await tapSiriForUITests()
+        #endif
         await permissions.refresh()
         await nearby.start()
         if preferences.hasCompletedOnboarding {
@@ -184,6 +193,35 @@ final class AppModel {
         Task { await refreshPlans() }
     }
 
+    // MARK: Opened from Siri
+
+    /// Shows what was tapped in Siri's list, or a question Siri couldn't answer.
+    func open(_ link: SiriLink) {
+        guard preferences.hasCompletedOnboarding else { return }
+        // A sheet would cover the tab.
+        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+            scene.keyWindow?.rootViewController?.dismiss(animated: false)
+        }
+        if case .week = link, AskAvailability.current != .available {
+            tab = .todo
+        } else {
+            tab = .search
+            searchLink = link
+        }
+    }
+
+    #if DEBUG
+    /// UI tests: `-uitest.siri "Show me all my restaurants" -uitest.siriTap row|all` opens what a tap in Siri's list
+    /// would. CI's simulators have no Siri.
+    private func tapSiriForUITests() async {
+        guard let question = UserDefaults.standard.string(forKey: "uitest.siri") else { return }
+        let answer = await siri.answer(question)
+        let row = answer?.rows.first.map { SiriLink.experience($0.id) }
+        let isRow = UserDefaults.standard.string(forKey: "uitest.siriTap") == "row"
+        open((isRow ? row : answer?.showAll) ?? .question(question, words: question))
+    }
+    #endif
+
     // MARK: Developer reset
 
     /// Developer builds only: puts exp. back to a fresh install, so the next screen is onboarding.
@@ -203,6 +241,8 @@ final class AppModel {
         await tagging.reset()
         #endif
         ask.close()
+        searchLink = nil
+        tab = .map
         let context = container.mainContext
         try? context.delete(model: Experience.self)
         try? context.delete(model: ScannedPhoto.self)

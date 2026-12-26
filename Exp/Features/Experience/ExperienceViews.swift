@@ -72,10 +72,10 @@ extension Experience {
         return parts.joined(separator: " · ")
     }
 
-    /// "350 m", "1.2 km", or feet and miles where the locale uses them.
-    static func distanceText(_ meters: CLLocationDistance, locale: Locale = .current) -> String {
+    /// "350 m", "1.2 km", or feet and miles where the locale uses them. `spelledOut`: "350 metres".
+    static func distanceText(_ meters: CLLocationDistance, locale: Locale = .current, spelledOut: Bool = false) -> String {
         Measurement(value: meters, unit: UnitLength.meters)
-            .formatted(.measurement(width: .abbreviated, usage: .road).locale(locale))
+            .formatted(.measurement(width: spelledOut ? .wide : .abbreviated, usage: .road).locale(locale))
     }
 
     /// The detail's done button. With a place: "I've been here". Without one (a brand, an online shop): "I've
