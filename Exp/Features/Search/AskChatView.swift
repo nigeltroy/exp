@@ -32,11 +32,10 @@ struct AskChatView: View {
             // With the 10 pt iOS leaves under the field: 20 pt.
             .contentMargins(.top, 10, for: .scrollContent)
             .scrollDismissesKeyboard(.interactively)
-            .onScrollGeometryChange(for: CGFloat.self) { geometry in
-                max(0, geometry.containerSize.height - geometry.contentInsets.top - geometry.contentInsets.bottom)
-            } action: { _, height in
-                visibleHeight = height
-            }
+            // Earlier answers would otherwise show through the title and the field.
+            .scrollEdgeEffectStyle(.hard, for: .top)
+            // The space between the field and the tab bar or keyboard, less the 20 pt above a question.
+            .onGeometryChange(for: CGFloat.self) { max(0, $0.size.height - 20) } action: { visibleHeight = $0 }
             .onChange(of: chat.turns.last?.id) { _, id in
                 guard let id, chat.turns.count > 1 else { return }
                 pinned = id
