@@ -19,7 +19,7 @@ def photo(id="0001", words=(), labels=(), verdict=None, experiences=(), found=()
     return {
         "id": id, "image": f"images/{id}.jpg", "takenOn": day, "kind": kind, "location": None,
         "exp": {"stage": stage, "filter": None if passed is None else {
-            "passed": passed, "reason": "", "version": 1 if face is None else 2, "face": face}, "words": list(words),
+            "passed": passed, "reason": "", "version": 1 if face is None else 3, "face": face}, "words": list(words),
                 "labels": [{"name": n, "confidence": c} for n, c in labels], "provider": None, "modelOutput": None,
                 "found": [{"name": n, "summary": "", "category": "shop", "address": "", "openingHours": "", "eventDate": ""}
                           for n in found]},
@@ -43,6 +43,27 @@ class FilterTests(unittest.TestCase):
     def test_screenshots(self):
         self.assertTrue(FILTER.now(photo(words=["one two", "three"], kind="screenshot", face=True)))
         self.assertFalse(FILTER.now(photo(words=["one two"], labels=[("poster", 0.9)], kind="screenshot")))
+
+    def test_exp_itself(self):
+        for words in (["Hollow Oak", "Map", "To-do", "Settings"], ["Hollow Oak", "Map To-do Settings"],
+                      ["exp.", "Corduroy Lounge", "Map", "op-ol", "Settings"], ["What it is", "Restaurant", "Found"],
+                      ["Hollow Oak", "Deleteexperience"], ["QUEEN ST E", "exp.", "Corduroy Lounge"], ["Hollow Oak", "ALSO IN THIS PHOTO"]):
+            with self.subTest(words):
+                self.assertFalse(FILTER.now(photo(words=words, labels=[("storefront", 0.9)], kind="screenshot")))
+        for words in (["Hollow Oak", "Map", "Settings"], ["Night Market", "What it is", "Where"], ["Milk 2L", "EXP. 12/27"]):
+            with self.subTest(words):
+                self.assertTrue(FILTER.now(photo(words=words, kind="screenshot")))
+
+    def test_a_photographed_label_can_say_exp(self):
+        self.assertTrue(FILTER.now(photo(words=["Milk 2 litres", "exp.", "12/27 best before"])))
+
+    def test_the_app_still_uses_the_wording_exp_is_recognised_by(self):
+        app = s.PHOTO_FILTER.parents[2]
+        views = "".join(p.read_text(encoding="utf-8") for folder in ("App", "Features", "Models") for p in (app / folder).rglob("*.swift"))
+        self.assertEqual(FILTER.exp_tabs, re.findall(r'Tab\("([^"]+)"', views)[:3])
+        for phrase in FILTER.exp_phrases + ["What it is", "Found"]:
+            with self.subTest(phrase):
+                self.assertTrue(phrase in views)
 
     def test_photos(self):
         self.assertTrue(FILTER.now(photo(words=["one two three four five"])))

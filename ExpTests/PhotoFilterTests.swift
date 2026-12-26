@@ -1,11 +1,12 @@
 import CoreLocation
 import Foundation
 import Testing
+import UIKit
 @testable import Exp
 
 struct PhotoFilterTests {
     private func pass(_ words: Int = 0, _ labels: [(String, Float)] = [], face: Bool = false, screenshot: Bool = false) -> PhotoFilter.Pass? {
-        PhotoFilter.pass(words: words, labels: labels.map { SceneLabel(name: $0.0, confidence: $0.1) }, hasFace: face, isScreenshot: screenshot)
+        PhotoFilter.pass(text: Array(repeating: "word", count: words), labels: labels.map { SceneLabel(name: $0.0, confidence: $0.1) }, hasFace: face, isScreenshot: screenshot)
     }
 
     @Test func screenshotsNeedThreeWordsAndMayShowFaces() {
@@ -44,6 +45,60 @@ struct PhotoFilterTests {
                       SceneLabel(name: "awning", confidence: 0.35)]
         #expect(VisionAnalyzer.Result(text: [], allLabels: labels).labels == ["storefront", "street"])
     }
+}
+
+struct ExpScreenTests {
+    @Test(arguments: [
+        ["9:41", "To-do", "To try", "Hollow Oak", "Furniture", "Map", "To-do", "Settings"],
+        ["Hollow Oak", "Furniture", "Map To-do Settings"],
+        ["exp.", "QUEEN ST E", "Corduroy Lounge", "Map", "op-ol", "Settings"],
+        ["Corduroy Lounge", "What it is", "Restaurant", "Where", "1012 Queen St E", "Found", "From a screenshot"],
+        ["exp.", "Corduroy Lounge", "What it is", "Restaurant"],
+        ["Hollow Oak", "I’ve been here", "Report an issue", "Deleteexperience"],
+        ["2 experiences in this photo", "Hollow Oak", "Viewing"],
+        ["Hollow Oak", "ALSO IN THIS PHOTO", "Bread & Butter", "Café"],
+        ["6 of 6", "You’re set.", "Hollow Oak", "Go to my map"]
+    ])
+    func itsOwnScreensNeverPass(_ text: [String]) {
+        for isScreenshot in [true, false] {
+            #expect(PhotoFilter.pass(text: text, labels: [SceneLabel(name: "storefront", confidence: 0.9)], hasFace: false,
+                                     isScreenshot: isScreenshot) == nil)
+        }
+    }
+
+    /// The Map with a find's sheet half open: the wordmark is all there is of exp.
+    @Test func theWordmarkIsEnoughOnlyOnAScreenshot() {
+        func pass(_ text: [String], isScreenshot: Bool) -> PhotoFilter.Pass? {
+            PhotoFilter.pass(text: text, labels: [], hasFace: false, isScreenshot: isScreenshot)
+        }
+        #expect(pass(["9:41", "exp.", "QUEEN ST E", "Corduroy Lounge"], isScreenshot: true) == nil)
+        #expect(pass(["Milk 2 litres", "exp.", "12/27 best before"], isScreenshot: false) == .words)
+        #expect(pass(["Milk 2 litres", "EXP.", "12/27"], isScreenshot: true) == .screenshot)
+        #expect(pass(["Level 4", "EXP", "Map", "Settings"], isScreenshot: true) == .screenshot)
+    }
+
+    @Test(arguments: [
+        ["Hollow Oak", "Furniture store", "Map", "Settings", "Directions"],
+        ["Night Market", "What it is", "Forty food stalls", "Where", "Dundas Square"],
+        ["Milk 2L", "EXP. 12/27", "Bakery"],
+        ["The best experiences in Toronto", "Get directions", "Report an issue"]
+    ])
+    func otherAppsAndPostersStillPass(_ text: [String]) {
+        #expect(PhotoFilter.pass(text: text, labels: [], hasFace: false, isScreenshot: true) == .screenshot)
+    }
+
+    /// Real screenshots of the app, at the size a scan loads them, read by Vision.
+    @Test(arguments: ["map", "todo", "detail", "map-sheet", "map-half-sheet", "map-half-sheet-companions", "settings", "photo-viewer"])
+    func visionReadsEnoughToRecogniseThem(_ name: String) async throws {
+        let url = try #require(Bundle(for: BundleToken.self).url(forResource: "exp-screen-\(name)", withExtension: "jpg"))
+        let image = try #require(UIImage(contentsOfFile: url.path)?.cgImage)
+        let result = await VisionAnalyzer.analyze(image)
+        Attachment.record(result.text.joined(separator: "\n"), named: "Vision read – \(name).txt")
+        #expect(PhotoFilter.showsExp(result.text, isScreenshot: true), "Vision read: \(result.text)")
+        #expect(!VisionAnalyzer.isCandidate(result, isScreenshot: true))
+    }
+
+    private final class BundleToken {}
 }
 
 struct FindKindTests {

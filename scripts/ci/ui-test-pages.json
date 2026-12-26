@@ -15,6 +15,7 @@
     "ExperienceUITests/testPhotoOpensFullScreen": ["TodoTab", "ExperienceDetailView", "PhotoViewer"],
     "ExperienceUITests/testReportingNotAPlaceRemovesItAndUndoBringsItBack": ["TodoTab", "ExperienceDetailView", "ReportSheet", "ToastOverlay"],
     "ExperienceUITests/testUndoSurvivesTheMapSheetClosing": ["MapTab", "ExperienceDetailView", "ReportSheet", "ToastOverlay", "TodoTab"],
+    "ExperienceUITests/testMapSheetOpensAtHalfHeight": ["MapTab", "ExperienceDetailView"],
     "ExperienceUITests/testReportFromTheMapSheetShowsTheToastOverIt": ["MapTab", "ExperienceDetailView", "ReportSheet", "ToastOverlay"],
     "MissingPhotoUITests/testDeletedSourcePhotoShowsThePlaceholder": ["TodoTab", "ExperienceDetailView"],
     "ExperienceUITests/testScreensForReportAndSeveralExperiencesPerPhoto": ["TodoTab", "ExperienceDetailView", "ReportSheet"],

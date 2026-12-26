@@ -8,7 +8,7 @@ nonisolated struct SceneLabel: Codable, Equatable, Sendable {
 
 /// The cheap filter before the AI: only photos that look like information or goods someone kept are read. Tuned on
 /// a tagged batch of real photos; `scripts/tagging/score_tags.py` scores it against photo tagging exports, and has a
-/// copy of `pass` and `matchingLabels` that must be changed with them.
+/// copy of its functions that must be changed with them.
 nonisolated enum PhotoFilter {
     /// A screenshot with at least this many words passes, faces or not: film and show clips have them.
     static let screenshotWords = 3
@@ -21,6 +21,13 @@ nonisolated enum PhotoFilter {
     static let placeThreshold: Float = 0.15
     static let placeHints = ["storefront", "interior_shop", "restaurant", "museum", "gallery", "market", "bakery", "cafe", "boutique"]
 
+    /// exp.'s own screens are never read, or the places on them would be saved again. A picture shows one when it has
+    /// any of these phrases, its tab bar, its wordmark or a find's page. All compared as `letters`.
+    static let expPhrases = ["Delete experience", "Search your experiences", "experiences in this photo", "Also in this photo", "Not a place or event",
+                             "Your experiences will pop up on the map", "Go to my map",
+                             "Words exp. read", "Add one exp. missed"]
+    static let expTabs = ["Map", "To-do", "Settings"]
+
     /// Why a photo passed.
     enum Pass: Equatable {
         case screenshot
@@ -29,12 +36,36 @@ nonisolated enum PhotoFilter {
     }
 
     /// Nil when the photo is skipped.
-    static func pass(words: Int, labels: [SceneLabel], hasFace: Bool, isScreenshot: Bool) -> Pass? {
+    static func pass(text: [String], labels: [SceneLabel], hasFace: Bool, isScreenshot: Bool) -> Pass? {
+        if showsExp(text, isScreenshot: isScreenshot) { return nil }
+        let words = wordCount(text)
         if isScreenshot { return words >= screenshotWords ? .screenshot : nil }
         guard !hasFace else { return nil }
         let matches = matchingLabels(labels)
         if !matches.isEmpty { return .labels(matches) }
         return words >= photoWords ? .words : nil
+    }
+
+    /// Whether the picture is of exp. itself, from the lines Vision read. Not only for screenshots: one sent through
+    /// another app is an ordinary photo to the library. But the wordmark alone, as above a half-open sheet on the Map,
+    /// is enough only on a screenshot: a photographed label can say "exp." too.
+    static func showsExp(_ text: [String], isScreenshot: Bool) -> Bool {
+        let lines = Set(text.map(letters))
+        let all = letters(text.joined())
+        if expPhrases.contains(where: { all.contains(letters($0)) }) { return true }
+        if all.contains(letters(expTabs.joined())) { return true }
+        // As written: "EXP." is an expiry date.
+        let wordmark = text.contains { ["exp.", "exp"].contains($0.trimmingCharacters(in: .whitespaces)) }
+        if wordmark && isScreenshot { return true }
+        // With the wordmark on the Map, one tab can be misread.
+        let tabs = expTabs.filter { lines.contains(letters($0)) }.count
+        if tabs == expTabs.count || (tabs == expTabs.count - 1 && wordmark) { return true }
+        return lines.contains("whatitis") && (lines.contains("found") || wordmark)
+    }
+
+    /// Only letters and digits, in lower case: Vision varies in spaces, hyphens and apostrophes.
+    static func letters(_ text: String) -> String {
+        text.lowercased().filter { $0.isLetter || $0.isNumber }
     }
 
     /// The labels that look like printed matter or somewhere to go.

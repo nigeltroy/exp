@@ -71,6 +71,11 @@ struct TagRulesTests {
         #expect(reason(trace(.skipped, ["Marrow", "Kitch"], screenshot: true)) == "A screenshot with only 2 words. The AI never saw it.")
         #expect(reason(trace(.skipped, screenshot: true)) == "A screenshot with no words. The AI never saw it.")
         #expect(reason(trace(.skipped, ["one two three four five"], face: true)) == "There’s a face in it. The AI never saw it.")
+        #expect(reason(trace(.skipped, ["Hollow Oak", "Map", "To-do", "Settings"], screenshot: true)) == "A screenshot of exp. itself. The AI never saw it.")
+        #expect(TagRules.filterReason(trace(.skipped, ["Map", "To-do", "Settings"], screenshot: true)) == "screenshot, exp. itself, 3 words, no matching label")
+        let ownScreen = ["Hollow Oak", "Map", "To-do", "Settings"]
+        #expect(reason(trace(.found, ownScreen, screenshot: true)) == "Found earlier. The filter would skip it now.")
+        #expect(reason(trace(.nothingFound, ownScreen, screenshot: true)) == "Passed an earlier version of the filter. The AI found no experience in it.")
         let skipped = "nothing that looks like a shop, venue or printed page. The AI never saw it."
         #expect(reason(trace(.skipped, ["Marrow", "Kitch"])) == "Only 2 words, and " + skipped)
         #expect(reason(trace(.skipped, ["Marrow"])) == "Only 1 word, and " + skipped)
@@ -100,7 +105,7 @@ struct TagRulesTests {
 
         // Read before, and worked out again since: the export gives today's answer.
         let rebuilt = PhotoTraceRecord(stage: .found, words: ["Oak"], hasFace: false)
-        #expect(!TagRules.passedFilter(rebuilt) && TagRules.filterVersion(rebuilt) == 2)
+        #expect(!TagRules.passedFilter(rebuilt) && TagRules.filterVersion(rebuilt) == 3)
     }
 
     @Test func titlesSayTheYearOnlyWhenItIsAnother() throws {
@@ -335,7 +340,7 @@ struct PhotoTaggingTests {
         #expect(you(skipped)["tagsRemoved"] as? [String] == ["wood"])
         let filter = try #require(exp(skipped)["filter"] as? [String: Any])
         #expect(filter["passed"] as? Bool == false && filter["reason"] as? String == "2 words, no matching label")
-        #expect(filter["version"] as? Int == 2 && filter["face"] as? Bool == false)
+        #expect(filter["version"] as? Int == 3 && filter["face"] as? Bool == false)
         #expect(exp(skipped)["modelOutput"] is NSNull && skipped["image"] is NSNull && skipped["location"] is NSNull)
         let missed = try #require(you(skipped)["experiences"] as? [[String: Any]])
         #expect(missed.map { $0["status"] as? String } == ["missed", "missed"])
