@@ -12,8 +12,9 @@ nonisolated enum CategoryMove {
 
     /// Where a saved experience goes now, or nil to leave it.
     static func destination(for category: ExperienceCategory, kind: FindKind, summary: String) -> ExperienceCategory? {
-        switch category {
-        case .other where kind == .watch: .film
+        // The kind decides what is a film, whatever category the AI gave it.
+        if kind == .watch { return category == .film ? nil : .film }
+        return switch category {
         case .other: mentions(stayWords, in: summary) ? .stay : nil
         case .restaurant, .cafe: mentions(bakeryWords, in: summary) ? .bakery : nil
         default: nil

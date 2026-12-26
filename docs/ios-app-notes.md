@@ -307,10 +307,11 @@ model, screen or string of it. Tags never change how exp. scans.
 - Photos already read aren't read again by themselves: Settings › Rescan photos does that. Photo tagging keeps what the old filter saw for photos it judged (version 1 in the export), with no face check, so those need a rescan before `score_tags.py` can score them.
 
 ## Categories (Dec 26)
-Design: canvas version 1798287496-9abc, handoff `exp-design/handoffs/categories-handoff.md`.
+Design: canvas version 1798288056-c119, handoff `exp-design/handoffs/categories-handoff.md`.
 - Bakery & dessert, Stay and Film & TV are new. Beauty is now Beauty & wellness, Concert is Concert & stage, and Museum & gallery is Culture. The stored values of the old ones didn't change. `searchWords` keeps the old names, and other words for a category, working in Search.
 - **Film & TV has no place** (`ExperienceCategory.hasPlace`): no pin, distance, nudge, "Where" or directions. Read `mapCoordinate` and `shownAddress` for anything shown; `coordinate` and `address` are what's stored, so changing the category back restores the pin.
 - `ExtractedExperience.resolvedCategory` keeps the category and `FindKind` in step, and the kind decides: `watch` is always film, and a "film" at a place is an event (a screening).
-- `CategoryMove` moved experiences saved before this, once, before anything else runs at launch (`categories.movedToNew` in UserDefaults; Reset app keeps it). It never touches one corrected in photo tagging.
+- `CategoryMove` moved experiences saved before this, once, before anything else runs at launch (`categories.movedToNew` in UserDefaults; Reset app keeps it). Everything with kind `watch` moves to Film & TV. It never touches one corrected in photo tagging.
+- A share that was already saved says "Already in To-do" instead of "Already on your map" when the saved one has no pin.
 - Jewelry's gem is the template image `category.gem`, because SF Symbols has none. Draw category glyphs with `CategoryGlyph`.
 - UI tests: `-uitest.seedCategories YES`.

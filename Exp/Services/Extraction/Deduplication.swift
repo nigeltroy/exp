@@ -279,10 +279,11 @@ nonisolated enum MergedField: String, Sendable, CaseIterable {
         }
     }
 
-    /// "Added its opening hours to Hollow Oak Furniture." or "It was already on your map."
-    static func sentence(_ fields: [MergedField], name: String) -> String {
+    /// "Added its opening hours to Hollow Oak Furniture." or, with nothing added, "It was already on your map."
+    /// ("in To-do" for one with no pin).
+    static func sentence(_ fields: [MergedField], name: String, onMap: Bool) -> String {
         let phrases = fields.map(\.phrase)
-        guard !phrases.isEmpty else { return "It was already on your map." }
+        guard !phrases.isEmpty else { return onMap ? "It was already on your map." : "It was already in To-do." }
         let list = phrases.count == 1
             ? phrases[0]
             : phrases.dropLast().joined(separator: ", ") + " and " + phrases[phrases.count - 1]

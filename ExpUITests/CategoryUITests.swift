@@ -54,6 +54,18 @@ final class CategoryUITests: XCTestCase {
         snapshot("Categories – Search")
     }
 
+    func testAFilmSharedAgainIsAlreadyInTodo() throws {
+        app.terminate()
+        app.launchArguments += ["-uitest.sharedAgain", "YES", "-uitest.toastSeconds", "60"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Already in To-do"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["It was already in To-do."].exists)
+        sleep(2)
+        snapshot("Categories – already in To-do")
+        app.buttons["map.merged.view"].tap()
+        XCTAssertTrue(app.navigationBars["The Last Lighthouse"].waitForExistence(timeout: 5), "View opens the film")
+    }
+
     private func snapshot(_ name: String) {
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = name

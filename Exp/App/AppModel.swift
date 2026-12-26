@@ -54,19 +54,30 @@ final class AppModel {
         return .seconds(4)
     }
 
-    /// A shared item that was already on the map: the Map card says so for 4 seconds ("Already on your map").
+    /// A shared item that was already saved: the Map card says so for 4 seconds ("Already on your map", or "Already in
+    /// To-do" when it has no pin).
     /// Merges during a photo scan are silent.
     struct MergeNotice: Equatable {
         let experience: Experience
+        let title: String
         let sentence: String
         let shownAt: Date
+
+        /// `experience` is the saved one, after the merge added `filled` to it.
+        init(experience: Experience, filled: [MergedField], shownAt: Date = .now) {
+            let onMap = experience.mapCoordinate != nil
+            self.experience = experience
+            title = onMap ? "Already on your map" : "Already in To-do"
+            sentence = MergedField.sentence(filled, name: experience.name, onMap: onMap)
+            self.shownAt = shownAt
+        }
     }
 
     var mergeNotice: MergeNotice? {
         didSet {
             guard let notice = mergeNotice else { return }
             Task { [weak self] in
-                try? await Task.sleep(for: .seconds(4))
+                try? await Task.sleep(for: Self.toastDuration)
                 if self?.mergeNotice == notice { self?.mergeNotice = nil }
             }
         }
@@ -74,9 +85,7 @@ final class AppModel {
 
     private func noteMerge(_ outcome: ExperiencePipeline.Outcome) {
         guard let merge = outcome.onlyMerge else { return }
-        mergeNotice = MergeNotice(experience: merge.experience,
-                                  sentence: MergedField.sentence(merge.filled, name: merge.experience.name),
-                                  shownAt: .now)
+        mergeNotice = MergeNotice(experience: merge.experience, filled: merge.filled)
     }
 
     init(container: ModelContainer, preferences: Preferences = Preferences()) {
@@ -500,6 +509,8 @@ extension AppModel {
         film.kind = .watch
         context.insert(film)
         try? context.save()
+        // `-uitest.sharedAgain YES`: as if the film had just been shared a second time.
+        if UserDefaults.standard.bool(forKey: "uitest.sharedAgain") { mergeNotice = MergeNotice(experience: film, filled: []) }
     }
 
     /// UI tests (`-uitest.seedExperiences YES`): a known set of experiences, replacing whatever is saved.

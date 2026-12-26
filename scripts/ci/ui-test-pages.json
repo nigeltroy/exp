@@ -22,6 +22,7 @@
     "ExperienceUITests/testOpeningAnotherExperienceFromThePhotoViewer": ["TodoTab", "ExperienceDetailView", "PhotoViewer"],
 
     "CategoryUITests/testAFilmHasNoPinPlaceOrDirections": ["MapTab", "TodoTab", "ExperienceDetailView", "ReportSheet"],
+    "CategoryUITests/testAFilmSharedAgainIsAlreadyInTodo": ["MapTab", "ExperienceDetailView"],
     "CategoryUITests/testSearchFindsCultureByItsOldName": ["SearchTab"],
 
     "LookbackUITests/testHowFarBackListAndConfirmation": ["SettingsTab", "LookbackView", "SourcesStep", "LookbackCard"],

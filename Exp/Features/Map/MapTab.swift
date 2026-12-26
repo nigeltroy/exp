@@ -327,7 +327,7 @@ struct MapTab: View {
                     HStack(spacing: 12) {
                         IconTile(systemImage: "checkmark", background: .tintStrong, foreground: .cobalt, glyphSize: 20)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Already on your map").font(.rowTitle)
+                            Text(notice.title).font(.rowTitle)
                             Text(notice.sentence).font(.caption).foregroundStyle(Color.slate)
                         }
                         Spacer(minLength: 8)

@@ -97,6 +97,19 @@ struct NewCategoryTests {
         #expect(ReportReason.notPlace.subtitle(for: .cafe) == "Nothing here to go to or try")
     }
 
+    @Test func sharedAgainSaysMapOnlyWithAPin() {
+        let place = CLLocationCoordinate2D(latitude: 43.65, longitude: -79.34)
+        func notice(_ category: ExperienceCategory, at coordinate: CLLocationCoordinate2D?) -> AppModel.MergeNotice {
+            AppModel.MergeNotice(experience: Experience(name: "Halden", summary: "", category: category, coordinate: coordinate,
+                                                        source: .shared), filled: [])
+        }
+        #expect(notice(.film, at: place).title == "Already in To-do")
+        #expect(notice(.film, at: nil).sentence == "It was already in To-do.")
+        #expect(notice(.shop, at: nil).title == "Already in To-do")
+        #expect(notice(.shop, at: place).title == "Already on your map")
+        #expect(notice(.shop, at: place).sentence == "It was already on your map.")
+    }
+
     @Test func theInstructionsNameTheNewCategories() {
         #expect(ExtractedExperience.categories.count == 18)
         #expect(ExtractionPrompt.instructions.contains("the category film."))
@@ -157,7 +170,9 @@ struct CategoryMoveTests {
         #expect(CategoryMove.destination(for: category, kind: .place, summary: summary) == nil)
     }
 
-    @Test func onlyThingsToWatchInOtherBecomeFilms() {
+    @Test func everythingToWatchBecomesAFilm() {
+        #expect(CategoryMove.destination(for: .event, kind: .watch, summary: "Film to watch") == .film)
+        #expect(CategoryMove.destination(for: .film, kind: .watch, summary: "Film to watch") == nil)
         #expect(CategoryMove.destination(for: .other, kind: .watch, summary: "Film to watch") == .film)
         #expect(CategoryMove.destination(for: .other, kind: .watch, summary: "Hotel drama") == .film)
         #expect(CategoryMove.destination(for: .other, kind: .place, summary: "Film to watch") == nil)
@@ -173,15 +188,21 @@ struct CategoryMoveTests {
         let corrected = Experience(name: "Kiln", summary: "Cake and coffee", category: .cafe, source: .photo)
         let film = Experience(name: "The Last Lighthouse", summary: "Film to watch", category: .other, source: .screenshot)
         film.kind = .watch
-        for experience in [bakery, corrected, film] { context.insert(experience) }
+        let show = Experience(name: "Tidewater", summary: "Show to watch", category: .event, eventDate: .now, source: .photo)
+        let correctedShow = Experience(name: "Saltmarsh", summary: "Show to watch", category: .event, source: .photo)
+        show.kind = .watch
+        correctedShow.kind = .watch
+        for experience in [bakery, corrected, film, show, correctedShow] { context.insert(experience) }
         var record = PhotoTagRecord()
         _ = record.correct(corrected.id, name: "Kiln", current: .shop, to: .cafe)
+        _ = record.correct(correctedShow.id, name: "Saltmarsh", current: .other, to: .event)
         context.insert(PhotoTag(photoKey: "a", record: record, updatedAt: .now, takenAt: nil, kind: .photo))
         try context.save()
 
         CategoryMove.runOnce(in: context, defaults: defaults)
         #expect(bakery.category == .bakery && film.category == .film)
-        #expect(corrected.category == .cafe, "Corrected by hand")
+        #expect(show.category == .film && show.eventDate != nil && show.datedEvent == nil, "The date is kept, not shown")
+        #expect(corrected.category == .cafe && correctedShow.category == .event, "Corrected by hand")
         #expect(!context.hasChanges, "Saved")
 
         // A later find, or a category changed back, is left alone.
