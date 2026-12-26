@@ -88,7 +88,7 @@ struct ExpScreenTests {
     }
 
     /// Real screenshots of the app, at the size a scan loads them, read by Vision.
-    @Test(arguments: ["map", "todo", "detail", "map-sheet", "settings", "photo-viewer"])
+    @Test(arguments: ["map", "todo", "detail", "map-sheet", "map-half-sheet", "map-half-sheet-companions", "settings", "photo-viewer"])
     func visionReadsEnoughToRecogniseThem(_ name: String) async throws {
         let url = try #require(Bundle(for: BundleToken.self).url(forResource: "exp-screen-\(name)", withExtension: "jpg"))
         let image = try #require(UIImage(contentsOfFile: url.path)?.cgImage)
