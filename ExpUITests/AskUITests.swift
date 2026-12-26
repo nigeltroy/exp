@@ -33,6 +33,15 @@ final class AskUITests: XCTestCase {
         XCTAssertTrue(answer.waitForExistence(timeout: timeout), "No answer starting “\(start)”", line: line)
     }
 
+    /// A new question goes to the top, just under the field, whatever was asked before it.
+    private func assertAtTop(_ question: String, line: UInt = #line) {
+        sleep(1)  // The scroll settles.
+        let bubble = app.staticTexts["You asked: \(question)"]
+        XCTAssertTrue(bubble.exists, "“\(question)” isn't on the screen", line: line)
+        let gap = bubble.frame.minY - field.frame.maxY
+        XCTAssertTrue((0..<50).contains(gap), "“\(question)” is \(gap) pt under the field, not at the top", line: line)
+    }
+
     func testIdleSuggestionsAndTyping() throws {
         launch()
         XCTAssertTrue(app.staticTexts["Search or ask"].waitForExistence(timeout: 5) || app.otherElements.matching(NSPredicate(format: "label CONTAINS 'Search or ask'")).firstMatch.exists)
@@ -64,21 +73,23 @@ final class AskUITests: XCTestCase {
 
         type("What about cafés?\n")
         waitForAnswer("1 saved café within")
-        sleep(1)  // The scroll settles.
-        let question = app.staticTexts["You asked: What about cafés?"]
-        XCTAssertTrue(question.exists)
-        XCTAssertLessThan(question.frame.minY, field.frame.maxY + 50, "A new question goes to the top, under the field")
+        assertAtTop("What about cafés?")
         snapshot("Ask – follow-up")
 
         type("Show me all my restaurants\n")
         waitForAnswer("You’ve saved 8 restaurants")
-        sleep(1)
+        assertAtTop("Show me all my restaurants")
         snapshot("Ask – more than five")
         let showAll = app.buttons["ask.showAll"]
         for _ in 0..<3 where !showAll.isHittable { app.swipeUp() }
         XCTAssertEqual(showAll.label, "Show all 8")
         showAll.tap()
         XCTAssertTrue(app.staticTexts["Old Mill Diner"].waitForExistence(timeout: 3), "The done one is last")
+
+        // After the longest answer, scrolled away from its question.
+        type("Any saved cafés?\n")
+        waitForAnswer("You’ve saved 1 café")
+        assertAtTop("Any saved cafés?")
 
         // The chat outlives a visit to another tab, and Close ends it.
         app.buttons["ask.close"].tap()
@@ -93,15 +104,15 @@ final class AskUITests: XCTestCase {
         snapshot("Ask – none nearby")
         type("Do I have any sushi places saved?\n")
         waitForAnswer("You haven’t saved any sushi places.")
-        sleep(1)
+        assertAtTop("Do I have any sushi places saved?")
         snapshot("Ask – none saved")
         type("What’s the weather tomorrow?\n")
         waitForAnswer("exp. can only answer")
-        sleep(1)
+        assertAtTop("What’s the weather tomorrow?")
         snapshot("Ask – can’t help")
         type("Crash test\n")
         waitForAnswer("Couldn’t answer that.")
-        sleep(1)
+        assertAtTop("Crash test")
         snapshot("Ask – couldn’t answer")
     }
 

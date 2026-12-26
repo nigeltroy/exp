@@ -9,8 +9,15 @@ struct AskChatView: View {
 
     /// Height between the title and the field: the newest turn is at least this tall, so it can reach the top.
     @State private var visibleHeight: CGFloat = 0
-    /// The question held at the top while the keyboard leaves and the answer arrives, until the person scrolls.
-    @State private var pinned: AskChat.Turn.ID?
+    /// The newest question is held at the top while the keyboard leaves and the answer arrives, until the person scrolls.
+    @State private var holdsNewest = false
+
+    /// What the scroll position depends on. A new question and a new height often arrive together, as the keyboard
+    /// leaves, so one `onChange` handles both: two would run in turn, and the second would act on the old question.
+    private struct Position: Equatable {
+        var newest: AskChat.Turn.ID?
+        var height: CGFloat
+    }
 
     var body: some View {
         let byID = Dictionary(experiences.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -34,18 +41,19 @@ struct AskChatView: View {
             .scrollDismissesKeyboard(.interactively)
             // Earlier answers would otherwise show through the title and the field.
             .scrollEdgeEffectStyle(.hard, for: .top)
-            // The space between the field and the tab bar or keyboard, less the 20 pt above a question.
-            .onGeometryChange(for: CGFloat.self) { max(0, $0.size.height - 20) } action: { visibleHeight = $0 }
-            .onChange(of: chat.turns.last?.id) { _, id in
-                guard let id, chat.turns.count > 1 else { return }
-                pinned = id
-                withAnimation(.snappy) { proxy.scrollTo(id, anchor: .top) }
-            }
-            .onChange(of: visibleHeight) {
-                if let pinned { proxy.scrollTo(pinned, anchor: .top) }
+            // The space between the field and the tab bar or keyboard, less the 10 pt margin above a question.
+            .onGeometryChange(for: CGFloat.self) { max(0, $0.size.height - 10) } action: { visibleHeight = $0 }
+            .onChange(of: Position(newest: chat.turns.last?.id, height: visibleHeight)) { old, new in
+                guard let newest = new.newest, chat.turns.count > 1 else { return }
+                if new.newest != old.newest {
+                    holdsNewest = true
+                    withAnimation(.snappy) { proxy.scrollTo(newest, anchor: .top) }
+                } else if holdsNewest {
+                    proxy.scrollTo(newest, anchor: .top)
+                }
             }
             .onScrollPhaseChange { _, phase in
-                if phase == .interacting { pinned = nil }
+                if phase == .interacting { holdsNewest = false }
             }
         }
         .background(.white)
