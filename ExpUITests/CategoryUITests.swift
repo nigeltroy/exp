@@ -62,7 +62,7 @@ final class CategoryUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["It was already in To-do."].exists)
         sleep(2)
         snapshot("Categories – already in To-do")
-        app.buttons["map.merged.view"].tap()
+        app.buttons["View"].tap()  // The card around it shares the identifier.
         XCTAssertTrue(app.navigationBars["The Last Lighthouse"].waitForExistence(timeout: 5), "View opens the film")
     }
 
