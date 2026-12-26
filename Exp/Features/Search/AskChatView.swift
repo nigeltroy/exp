@@ -29,7 +29,8 @@ struct AskChatView: View {
                 }
                 .padding(.horizontal, 20)
             }
-            .contentMargins(.top, 16, for: .scrollContent)
+            // With the 10 pt iOS leaves under the field: 20 pt.
+            .contentMargins(.top, 10, for: .scrollContent)
             .scrollDismissesKeyboard(.interactively)
             .onScrollGeometryChange(for: CGFloat.self) { geometry in
                 max(0, geometry.containerSize.height - geometry.contentInsets.top - geometry.contentInsets.bottom)
