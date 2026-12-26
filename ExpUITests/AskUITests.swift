@@ -7,13 +7,14 @@ final class AskUITests: XCTestCase {
 
     override func setUpWithError() throws { continueAfterFailure = false }
 
-    private func launch(_ arguments: String..., ask: String = "available", seed: String = "near", here: Bool = true) {
+    private func launch(_ arguments: String..., ask: String = "available", seed: String = "near", here: Bool = true, opensSearch: Bool = true) {
         app = XCUIApplication()
         app.launchArguments += ["-onboarding.completed", "YES", "-filter.showPast", "NO", "-uitest.seedAsk", seed, "-uitest.ask", ask,
                                 "-AppleLocale", "en_CA"]
         if here { app.launchArguments += ["-uitest.here", "43.66,-79.36"] }
         app.launchArguments += arguments
         app.launch()
+        guard opensSearch else { return }
         app.tabBars.buttons["Search"].tap()
         XCTAssertTrue(field.waitForExistence(timeout: 10))
     }
@@ -167,6 +168,24 @@ final class AskUITests: XCTestCase {
         delete.tap()
         XCTAssertTrue(app.navigationBars["Ask exp."].waitForExistence(timeout: 5), "Back in the chat")
         XCTAssertEqual(rows.count, 1, "The deleted one left the card")
+    }
+
+    /// What a tap in Siri's list opens. The app starts on Map.
+    func testOpenedFromSiri() throws {
+        launch("-uitest.siri", "Show me all my restaurants", "-uitest.siriTap", "all", opensSearch: false)
+        waitForAnswer("You’ve saved 8 restaurants")
+        XCTAssertTrue(app.buttons["ask.close"].isHittable)
+        app.terminate()
+
+        launch("-uitest.siri", "Show me all my restaurants", "-uitest.siriTap", "row", opensSearch: false)
+        XCTAssertTrue(app.navigationBars["Saltwick Kitchen"].waitForExistence(timeout: 10))
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "Back leads to Search")
+        app.terminate()
+
+        launch("-uitest.siri", "kiln", ask: "unavailable", opensSearch: false)
+        XCTAssertTrue(app.staticTexts["Kiln Coffee"].waitForExistence(timeout: 10), "Without the model it's a word search")
+        XCTAssertFalse(app.buttons["ask.close"].exists)
     }
 
     func testLargeText() throws {

@@ -325,3 +325,12 @@ Design: canvas version 1798289199-7553, handoff `exp-design/handoffs/ask-exp-han
 - `AskChat` belongs to `AppModel` and lives in memory only. It keeps experience IDs, not the objects, so a deleted one leaves its card.
 - The provider that reads photos doesn't matter: questions always use Apple's on-device model.
 - UI tests: `-uitest.ask available` replaces only the model (`ScriptedAskInterpreter`). Simulators on CI don't have it, so how well the real model reads questions has to be checked on an iPhone.
+
+## Ask exp. with Siri (Dec 26)
+
+- Three App Shortcuts in `SiriIntents.swift`: find a kind nearby, ask a question, what's on this week. `SiriService` waits for the location and the model, and `SiriWriter` writes the sentence, with `AskFinder` doing the finding. Only the question uses the model.
+- **Siri never brings up the location prompt.** Without a location, the answer is what was saved most recently.
+- A question the model can't answer within 10 seconds opens Search with it, in a new chat.
+- **The list is an intent of its own** (`SiriListIntent`), because buttons only work in a `SnippetIntent`. It gets the whole answer as JSON, so iOS can draw it again without exp. in memory.
+- `SiriKind` repeats `ExperienceCategory.plural` as plain text: Xcode reads those titles from the source. A test keeps the two the same.
+- CI has no Siri. Unit tests cover the answers and draw the list, and `-uitest.siri "question" -uitest.siriTap row|all` opens what a tap would. Whether Siri hears "exp." has to be checked on an iPhone.

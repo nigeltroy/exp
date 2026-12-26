@@ -20,7 +20,7 @@ struct FAQView: View {
         ("Can I use exp. without photo access?",
          "Yes. In Photos, Instagram or Safari, tap Share and pick exp. to add an experience."),
         ("Can I ask exp. questions?",
-         "Yes, on an iPhone with Apple Intelligence turned on. Go to Search and type a question, like “any saved restaurants around here?”. Apple’s built-in AI answers on your iPhone, only from what you’ve saved."),
+         "Yes, on an iPhone with Apple Intelligence turned on. Go to Search and type a question, like “any saved restaurants around here?”. Apple’s built-in AI answers on your iPhone, only from what you’ve saved. You can also say “Ask exp.” to Siri."),
         ("Why does nearby nudges need Always?",
          "To nudge you when you walk past a place you saved, exp. needs your location while it’s in the background. It only checks against your saved experiences."),
         ("How do I change the digest times?",

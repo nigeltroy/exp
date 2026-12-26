@@ -16,6 +16,7 @@ struct SearchTab: View {
     }
     @State private var query = ""
     @State private var isSearching = false
+    @State private var path: [Experience] = []
     @State private var availability = AskAvailability.current
 
     private var chat: AskChat { model.ask }
@@ -35,7 +36,7 @@ struct SearchTab: View {
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             Group {
                 if chat.isOpen {
                     AskChatView(chat: chat, experiences: allExperiences, ask: ask)
@@ -65,6 +66,11 @@ struct SearchTab: View {
         .searchPresentationToolbarBehavior(chat.isOpen ? .avoidHidingContent : .automatic)
         .onSubmit(of: .search, submit)
         .onAppear { availability = .current }
+        .onChange(of: model.searchLink, initial: true) { _, link in
+            guard let link else { return }
+            model.searchLink = nil
+            open(link)
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { availability = .current }
         }
@@ -150,6 +156,26 @@ struct SearchTab: View {
         guard chat.ask(question) else { return }
         query = ""
         isSearching = false
+    }
+
+    /// From Siri. A question starts a new chat: in an open one it would read as a follow-up.
+    private func open(_ link: SiriLink) {
+        availability = .current
+        switch link {
+        case .experience(let id):
+            // Back leads to the chat, if one is open.
+            guard let experience = allExperiences.first(where: { $0.id == id }) else { return }
+            isSearching = false
+            path = [experience]
+        case .question(let question, let words):
+            path = []
+            closeChat()
+            if canAsk { ask(question) } else { query = words }
+        case .week(let question):
+            path = []
+            closeChat()
+            if canAsk { ask(question) }
+        }
     }
 
     private func closeChat() {

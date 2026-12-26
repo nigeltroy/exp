@@ -116,7 +116,7 @@ final class AskChat {
         case .denied: return finder.locationOff(query)
         case .whenInUse, .always: break
         }
-        guard let here = await firstFix() else { return finder.noFix(query) }
+        guard let here = await location.fix() else { return finder.noFix(query) }
         // The wait can outlast a change to what's saved.
         return self.finder(for: id, here: here).reply(to: query)
     }
@@ -140,14 +140,17 @@ final class AskChat {
         if let index = turns.firstIndex(where: { $0.id == id }) { turns[index].query = query }
         return query
     }
+}
 
-    private func firstFix() async -> CLLocation? {
-        if let here = location.current() { return here }
-        location.start()
-        let deadline = ContinuousClock.now + location.patience
+extension AskChat.Location {
+    /// Where the iPhone is, waiting a while for a first fix. Never asks for permission.
+    func fix() async -> CLLocation? {
+        if let here = current() { return here }
+        start()
+        let deadline = ContinuousClock.now + patience
         while ContinuousClock.now < deadline, !Task.isCancelled {
             try? await Task.sleep(for: .milliseconds(100))
-            if let here = location.current() { return here }
+            if let here = current() { return here }
         }
         return nil
     }

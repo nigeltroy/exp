@@ -23,6 +23,9 @@ nonisolated struct AskReply: Equatable, Sendable {
     var suggestions: [String] = []
     /// Answers about saved things carry the "Answered on your iPhone by AI" footnote.
     var isAboutSaved = true
+
+    /// The second line when nothing is saved.
+    static let howToAdd = "To add one, share a photo, screenshot or link to exp."
 }
 
 /// Finds what a question asks for and writes the answer. No model here: every name, number and date comes from the
@@ -36,6 +39,8 @@ struct AskFinder {
     var now: Date = .now
     var calendar: Calendar = .current
     var locale: Locale = .current
+    /// "350 m" on screen, "350 metres" for Siri to say.
+    var spellsOutUnits = false
 
     // MARK: Finding
 
@@ -76,7 +81,7 @@ struct AskFinder {
         }
     }
 
-    private func sorted(_ found: [Experience], byDate: Bool) -> [Experience] {
+    func sorted(_ found: [Experience], byDate: Bool) -> [Experience] {
         found.sorted { lhs, rhs in
             if lhs.isDone != rhs.isDone { return rhs.isDone }
             if byDate, let l = lhs.datedEvent, let r = rhs.datedEvent, l != r { return l < r }
@@ -110,7 +115,7 @@ struct AskFinder {
     private func nearby(_ query: AskQuery) -> AskReply {
         let found = matches(query)
         guard !found.isEmpty else { return none(query) }
-        let radius = Self.nearbyRadius(locale)
+        let radius = Self.nearbyRadius(locale, spelledOut: spellsOutUnits)
         let placed = found.filter { $0.distance(from: here) != nil }
         let near = placed.filter(isNear)
         guard !near.isEmpty else {
@@ -164,7 +169,7 @@ struct AskFinder {
         var found = matches(query)
         var place = areaSuffix(query)
         if query.place == .here {
-            let radius = Self.nearbyRadius(locale)
+            let radius = Self.nearbyRadius(locale, spelledOut: spellsOutUnits)
             found = found.filter(isNear)
             place = " within \(radius.text)"
         }
@@ -225,7 +230,7 @@ struct AskFinder {
                 : AskReply(text: "The \(things) you saved have passed.", note: "To see them, turn on Past in To-do.")
         }
         return AskReply(text: "You haven’t saved any \(noun(query, 0, bare: "places", afterAny: true))\(areaSuffix(query)).",
-                        note: "To add one, share a photo, screenshot or link to exp.")
+                        note: AskReply.howToAdd)
     }
 
     // MARK: Replies that aren't about saved things
@@ -270,7 +275,7 @@ struct AskFinder {
 
     // MARK: Wording
 
-    private func isNear(_ experience: Experience) -> Bool {
+    func isNear(_ experience: Experience) -> Bool {
         guard let distance = experience.distance(from: here) else { return false }
         // As shown, to one decimal: 2.04 km reads "2 km", so it is within 2 km.
         let radius = Self.nearbyRadius(locale).meters
@@ -279,12 +284,15 @@ struct AskFinder {
     }
 
     /// 2 km, or 1 mile where the locale uses miles.
-    static func nearbyRadius(_ locale: Locale) -> (meters: CLLocationDistance, text: String) {
-        locale.measurementSystem == .metric ? (2000, "2\u{A0}km") : (1609.344, "1\u{A0}mile")
+    static func nearbyRadius(_ locale: Locale, spelledOut: Bool = false) -> (meters: CLLocationDistance, text: String) {
+        guard locale.measurementSystem == .metric else { return (1609.344, "1\u{A0}mile") }
+        guard spelledOut else { return (2000, "2\u{A0}km") }
+        let text = Measurement(value: 2, unit: UnitLength.kilometers).formatted(.measurement(width: .wide, usage: .asProvided).locale(locale))
+        return (2000, unbroken(text))
     }
 
     /// "sushi restaurants", "places to eat", "things". After "any" it's "films or shows", not "films and shows".
-    private func noun(_ query: AskQuery, _ count: Int, bare: String = "things", afterAny: Bool = false) -> String {
+    func noun(_ query: AskQuery, _ count: Int, bare: String = "things", afterAny: Bool = false) -> String {
         let one = count == 1
         let kind: String
         if query.kinds.isEmpty {
@@ -316,12 +324,12 @@ struct AskFinder {
     }
 
     /// ", 350 m away", or nothing without a distance.
-    private func away(_ experience: Experience) -> String {
-        experience.distance(from: here).map { ", \(Self.unbroken(Experience.distanceText($0, locale: locale))) away" } ?? ""
+    func away(_ experience: Experience) -> String {
+        experience.distance(from: here).map { ", \(Self.unbroken(Experience.distanceText($0, locale: locale, spelledOut: spellsOutUnits))) away" } ?? ""
     }
 
     /// " The closest is …". Done ones are listed last, so when one of them is closer the sentence says what it means.
-    private func closestSentence(_ rows: [Experience]) -> String {
+    func closestSentence(_ rows: [Experience]) -> String {
         guard let first = rows.first, let distance = first.distance(from: here) else { return "" }
         let isClosest = rows.allSatisfy { ($0.distance(from: here) ?? .infinity) >= distance }
         return " The closest \(isClosest ? "" : "still to try ")is \(first.name)\(away(first))."
