@@ -42,12 +42,48 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         manager.delegate = self
         manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
         manager.distanceFilter = 100
+        #if DEBUG
+        applyUITestLocation()
+        #endif
     }
+
+    #if DEBUG
+    /// UI tests: `-uitest.here 43.66,-79.36` is where the iPhone is, and `-uitest.location ask|off|noFix` is a location
+    /// that was never asked for, is off, or never arrives. The real one is then ignored.
+    @ObservationIgnored private var isFaked = false
+
+    private func applyUITestLocation() {
+        let defaults = UserDefaults.standard
+        let state = defaults.string(forKey: "uitest.location")
+        guard uiTestHere != nil || state != nil else { return }
+        isFaked = true
+        manager.delegate = nil
+        switch state {
+        case "ask": access = .notDetermined
+        case "off": access = .denied
+        default: access = .whenInUse
+        }
+        if state == nil { lastLocation = uiTestHere }
+    }
+
+    private var uiTestHere: CLLocation? {
+        let here = UserDefaults.standard.string(forKey: "uitest.here")?.split(separator: ",").compactMap { Double($0) } ?? []
+        return here.count == 2 ? CLLocation(latitude: here[0], longitude: here[1]) : nil
+    }
+    #endif
 
     /// "Allow location" on step 5. Resolves once the user answers.
     @discardableResult
     func requestWhenInUse() async -> LocationAccess {
         guard access == .notDetermined else { return access }
+        #if DEBUG
+        if isFaked {
+            // Allowed when the test says where the iPhone is.
+            lastLocation = uiTestHere
+            access = lastLocation == nil ? .denied : .whenInUse
+            return access
+        }
+        #endif
         return await withCheckedContinuation { continuation in
             authorizationContinuation = continuation
             manager.requestWhenInUseAuthorization()

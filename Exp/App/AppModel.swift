@@ -14,6 +14,8 @@ final class AppModel {
     let location: LocationService
     let scanner: PhotoScanner
     let usage: UsageLedger
+    /// Questions in Search. Here rather than in the tab, so it lasts as long as the app.
+    let ask: AskChat
     let container: ModelContainer
     #if DEBUG
     /// Settings › Developer › Photo tagging.
@@ -96,6 +98,11 @@ final class AppModel {
         self.scanner = PhotoScanner()
         self.usage = UsageLedger()
         self.pipeline = ExperiencePipeline(preferences: preferences)
+        self.ask = AskChat(interpreter: Self.askInterpreter, location: AskChat.Location(location)) {
+            // The same set as Search: past events follow To-do's Past filter.
+            let all = (try? container.mainContext.fetch(FetchDescriptor<Experience>())) ?? []
+            return preferences.showPastEvents ? all : all.filter { !$0.isPast() }
+        }
         #if DEBUG
         self.tagging = PhotoTagging(container: container)
         #endif
@@ -123,11 +130,19 @@ final class AppModel {
         nearby.onFirstNudgeDue = { [weak self] in self?.askForAlwaysIfDue() }
     }
 
+    private static var askInterpreter: any AskInterpreter {
+        #if DEBUG
+        if UserDefaults.standard.string(forKey: "uitest.ask") == "available" { return ScriptedAskInterpreter() }
+        #endif
+        return AppleAskInterpreter()
+    }
+
     /// Launch work that never shows a permission prompt.
     func bootstrap() async {
         #if DEBUG
         if UserDefaults.standard.bool(forKey: "uitest.seedExperiences") { seedForUITests() }
         if UserDefaults.standard.bool(forKey: "uitest.seedCategories") { seedCategoriesForUITests() }
+        if let seed = UserDefaults.standard.string(forKey: "uitest.seedAsk") { seedAskForUITests(near: seed != "far") }
         if UserDefaults.standard.bool(forKey: "uitest.seedFailed") { seedFailedForUITests() }
         if UserDefaults.standard.bool(forKey: "uitest.seedUsage") { seedUsageForUITests() }
         if let card = UserDefaults.standard.string(forKey: "uitest.scanCard") {
@@ -184,6 +199,7 @@ final class AppModel {
         #if DEBUG
         await tagging.reset()
         #endif
+        ask.close()
         let context = container.mainContext
         try? context.delete(model: Experience.self)
         try? context.delete(model: ScannedPhoto.self)
@@ -511,6 +527,36 @@ extension AppModel {
         try? context.save()
         // `-uitest.sharedAgain YES`: as if the film had just been shared a second time.
         if UserDefaults.standard.bool(forKey: "uitest.sharedAgain") { mergeNotice = MergeNotice(experience: film, filled: []) }
+    }
+
+    /// UI tests (`-uitest.seedAsk near|far`): made-up places around `-uitest.here 43.66,-79.36`, for questions in
+    /// Search. `far` leaves out the restaurants within 2 km.
+    func seedAskForUITests(near: Bool) {
+        let context = container.mainContext
+        try? context.delete(model: Experience.self)
+        func add(_ name: String, _ category: ExperienceCategory, meters: Double, address: String? = nil, hours: String? = nil,
+                 date: Date? = nil, isDone: Bool = false) {
+            // Due north, where a degree is about 111 km.
+            let experience = Experience(name: name, summary: category.label, category: category, address: address,
+                                        coordinate: .init(latitude: 43.66 + meters / 111_111, longitude: -79.36),
+                                        openingHours: hours, eventDate: date, source: .photo)
+            experience.isDone = isDone
+            context.insert(experience)
+        }
+        if near {
+            add("Saltwick Kitchen", .restaurant, meters: 350, address: "12 Pier Rd, Northgate", hours: "Tue\u{2013}Sun 5\u{2013}11 PM")
+            add("Juniper Table", .restaurant, meters: 900)
+        }
+        add("Marrow Kitchen", .restaurant, meters: 3_400, address: "80 Mill St, Northgate")
+        add("Osteria Lume", .restaurant, meters: 4_100)
+        add("Tamarind Row", .restaurant, meters: 5_600)
+        add("Copper Spoon", .restaurant, meters: 6_200)
+        add("Fig & Ember", .restaurant, meters: 7_300)
+        add("Old Mill Diner", .restaurant, meters: 2_600, isDone: true)
+        add("Kiln Coffee", .cafe, meters: 1_500)
+        let weekend = AskDates.thisWeekend.days(now: .now, calendar: .current)
+        add("Harbour Lights Fair", .market, meters: 1_200, date: weekend.upperBound.addingTimeInterval(-6 * 3600))
+        try? context.save()
     }
 
     /// UI tests (`-uitest.seedExperiences YES`): a known set of experiences, replacing whatever is saved.

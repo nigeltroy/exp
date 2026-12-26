@@ -1,10 +1,13 @@
 import SwiftUI
 import SwiftData
 
-/// Large title "Search"; the field sits at the bottom, as iOS does for the search tab.
+/// Large title "Search"; the field sits at the bottom, as iOS does for the search tab. With Apple Intelligence the same
+/// field also asks questions, and the answers replace the list until the chat is closed.
 struct SearchTab: View {
+    @Environment(AppModel.self) private var model
     @Environment(LocationService.self) private var location
     @Environment(Preferences.self) private var preferences
+    @Environment(\.scenePhase) private var scenePhase
     @Query(sort: \Experience.createdAt, order: .reverse) private var allExperiences: [Experience]
 
     /// Follows To-do's Past filter.
@@ -12,38 +15,144 @@ struct SearchTab: View {
         preferences.showPastEvents ? allExperiences : allExperiences.filter { !$0.isPast() }
     }
     @State private var query = ""
+    @State private var isSearching = false
+    @State private var availability = AskAvailability.current
+
+    private var chat: AskChat { model.ask }
+
+    private var canAsk: Bool { availability == .available && !allExperiences.isEmpty }
+
+    private var hasQuery: Bool { query.contains { !$0.isWhitespace } }
 
     private var results: [Experience] {
-        guard query.contains(where: { !$0.isWhitespace }) else { return [] }
+        guard hasQuery else { return [] }
         return experiences.filter { $0.matches(query: query) }
+    }
+
+    private var prompt: String {
+        if chat.isOpen { return "Ask a follow-up" }
+        return canAsk ? "Search or ask" : "Search experiences"
     }
 
     var body: some View {
         NavigationStack {
-            List(results) { experience in
+            Group {
+                if chat.isOpen {
+                    AskChatView(chat: chat, experiences: allExperiences, here: location.lastLocation, ask: ask)
+                } else {
+                    searchList
+                }
+            }
+            .navigationTitle(chat.isOpen ? "Ask exp." : "Search")
+            // Large title in the toolbar row: sits higher than the default large title, which iOS 27 pushes down.
+            .toolbarTitleDisplayMode(chat.isOpen ? .inline : .inlineLarge)
+            .toolbar {
+                if chat.isOpen {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("Close", systemImage: "xmark", action: closeChat)
+                            .accessibilityIdentifier("ask.close")
+                    }
+                }
+            }
+            .navigationDestination(for: Experience.self) { experience in
+                ExperienceDetailView(experience: experience)
+            }
+        }
+        .searchable(text: $query, isPresented: $isSearching, prompt: prompt)
+        // The chat's title and close button stay while a follow-up is typed.
+        .searchPresentationToolbarBehavior(.avoidHidingContent)
+        .onSubmit(of: .search, submit)
+        .onAppear { availability = .current }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { availability = .current }
+        }
+    }
+
+    // MARK: Search
+
+    private var searchList: some View {
+        let results = results
+        return List {
+            ForEach(results) { experience in
                 NavigationLink(value: experience) {
                     ExperienceRow(experience: experience, here: location.lastLocation)
                 }
             }
-            .listStyle(.plain)
-            .overlay {
-                if query.isEmpty {
+            if canAsk && hasQuery {
+                Button { ask(query) } label: {
+                    AskRow(query: query.trimmingCharacters(in: .whitespacesAndNewlines))
+                }
+                .accessibilityIdentifier("search.ask")
+            }
+        }
+        .listStyle(.plain)
+        .overlay {
+            if query.isEmpty {
+                idle
+            } else if results.isEmpty && !(canAsk && isLikelyQuestion) {
+                ContentUnavailableView.search(text: query)
+                    // Taps reach the Ask row above it.
+                    .allowsHitTesting(false)
+            }
+        }
+    }
+
+    /// Three words or more: "No results" would be beside the point.
+    private var isLikelyQuestion: Bool { query.split(whereSeparator: \.isWhitespace).count >= 3 }
+
+    /// Scrolls only when large text makes it taller than the screen.
+    private var idle: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                if canAsk {
+                    EmptyStateView(
+                        systemImage: "magnifyingglass",
+                        title: "Search or ask",
+                        message: "Type a name or a kind of place, or ask a question about what you’ve saved."
+                    )
+                    VStack(spacing: 8) {
+                        ForEach(AskSuggestions.make(from: experiences), id: \.self) { question in
+                            AskSuggestionButton(question: question) { ask(question) }
+                        }
+                    }
+                    .padding(.top, 24)
+                    .padding(.horizontal, 20)
+                } else {
                     EmptyStateView(
                         systemImage: "magnifyingglass",
                         title: "Search your experiences",
                         message: "Try a name, a kind of place like “furniture”, or a neighbourhood."
                     )
-                } else if results.isEmpty {
-                    ContentUnavailableView.search(text: query)
+                    if let note = availability.note {
+                        AskUnavailableNote(text: note)
+                            .padding(.top, 28)
+                    }
                 }
             }
-            .navigationTitle("Search")
-            // Large title in the toolbar row: sits higher than the default large title, which iOS 27 pushes down.
-            .toolbarTitleDisplayMode(.inlineLarge)
-            .navigationDestination(for: Experience.self) { experience in
-                ExperienceDetailView(experience: experience)
-            }
+            .padding(.vertical, 16)
+            .frame(maxWidth: .infinity)
         }
-        .searchable(text: $query, prompt: "Search experiences")
+        .defaultScrollAnchor(.center, for: .alignment)
+        .scrollBounceBehavior(.basedOnSize)
+    }
+
+    // MARK: Asking
+
+    /// Return. In the chat it asks. In Search it asks only when no word matches; otherwise it just closes the keyboard.
+    private func submit() {
+        if chat.isOpen || (canAsk && results.isEmpty) { ask(query) }
+    }
+
+    /// While an answer is on its way nothing is asked, and what's typed stays.
+    private func ask(_ question: String) {
+        guard chat.ask(question) else { return }
+        query = ""
+        isSearching = false
+    }
+
+    private func closeChat() {
+        chat.close()
+        query = ""
+        isSearching = false
     }
 }

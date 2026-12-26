@@ -1,6 +1,6 @@
 {
   "pages": [
-    "MapTab", "TodoTab", "SearchTab", "SettingsTab",
+    "MapTab", "TodoTab", "SearchTab", "AskChatView", "SettingsTab",
     "ExperienceDetailView", "PhotoViewer",
     "HomeLocationView", "PhotoAccessSheet", "GoogleAccountsSheet",
     "ProviderPickerView", "APIKeysView", "FAQView", "ReportSheet", "ToastOverlay", "LookbackView", "LookbackCard", "FailedPhotosView", "UsageView", "TagPhotosView", "PhotoTagPage", "PhotoTagPanel", "TagExportSheet", "ProviderSwitchSheet",
@@ -24,6 +24,14 @@
     "CategoryUITests/testAFilmHasNoPinPlaceOrDirections": ["MapTab", "TodoTab", "ExperienceDetailView", "ReportSheet"],
     "CategoryUITests/testAFilmSharedAgainIsAlreadyInTodo": ["MapTab", "ExperienceDetailView"],
     "CategoryUITests/testSearchFindsCultureByItsOldName": ["SearchTab"],
+
+    "AskUITests/testIdleSuggestionsAndTyping": ["SearchTab", "AskChatView"],
+    "AskUITests/testAnswerFollowUpAndShowAll": ["SearchTab", "AskChatView"],
+    "AskUITests/testNoneNearbyAndWhatItCantAnswer": ["SearchTab", "AskChatView"],
+    "AskUITests/testLocationNotAskedOffAndNoFix": ["SearchTab", "AskChatView"],
+    "AskUITests/testWithoutAppleIntelligenceSearchIsAsBefore": ["SearchTab"],
+    "AskUITests/testADeletedExperienceLeavesTheAnswer": ["SearchTab", "AskChatView", "ExperienceDetailView"],
+    "AskUITests/testLargeText": ["SearchTab", "AskChatView"],
 
     "LookbackUITests/testHowFarBackListAndConfirmation": ["SettingsTab", "LookbackView", "SourcesStep", "LookbackCard"],
 

@@ -17,7 +17,7 @@ scripts/check.sh "iPhone 18 Pro"
 
 This runs the unit tests (`ExpTests`) and UI tests (`ExpUITests`) one after another on a simulator, then exports the screenshots the UI tests take to `build/check/screenshots`. In Xcode, Product › Test runs the same tests.
 
-Debug builds accept launch arguments for UI tests: `-onboarding.completed YES` skips onboarding, `-uitest.onboardingStep N` opens onboarding at step N, `-uitest.seedExperiences YES` seeds known experiences, `-uitest.seedCategories YES` seeds one of each new category instead, `-uitest.notificationsGranted YES` fakes notification permission, `-uitest.photoAccess limited|full|none` fakes the Photos access level, and `-uitest.seedTagging YES` fills photo tagging with the simulator's photos.
+Debug builds accept launch arguments for UI tests: `-onboarding.completed YES` skips onboarding, `-uitest.onboardingStep N` opens onboarding at step N, `-uitest.seedExperiences YES` seeds known experiences, `-uitest.seedCategories YES` seeds one of each new category instead, `-uitest.ask available|off|downloading|unavailable` stands in for Apple's on-device model in Search, with `-uitest.seedAsk near|far`, `-uitest.here 43.66,-79.36` and `-uitest.location ask|off|noFix` for the places and location, `-uitest.notificationsGranted YES` fakes notification permission, `-uitest.photoAccess limited|full|none` fakes the Photos access level, and `-uitest.seedTagging YES` fills photo tagging with the simulator's photos.
 
 CI (`.github/workflows/ci.yml`) runs the tests a pull request can affect, and every test on each push to `main`. The run's summary page lists what ran and why. To see what a change would run:
 
