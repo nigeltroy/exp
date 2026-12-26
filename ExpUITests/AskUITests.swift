@@ -140,6 +140,7 @@ final class AskUITests: XCTestCase {
         XCTAssertFalse(app.buttons["ask.suggestion"].exists)
         type("Any saved restaurants around here?")
         XCTAssertFalse(askRow.waitForExistence(timeout: 2))
+        snapshot("Ask – typing without Apple Intelligence")
         field.typeText("\n")
         XCTAssertFalse(app.buttons["ask.close"].waitForExistence(timeout: 2))
     }

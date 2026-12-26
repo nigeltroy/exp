@@ -171,14 +171,13 @@ extension AskQuery {
         guard plain.dates == nil, !plain.isNear, !tokens.allSatisfy({ AskText.fillers.contains($0) || vague.contains($0) }) else { return nil }
 
         let before = text.tokens[..<start].last { $0 != "the" }
+        let saved = names.map { AskText($0).tokens }.filter { !$0.isEmpty }
         // "Kiln Coffee" is a saved place, unless the question looks in it.
-        let isSavedName = names.contains { name in
-            let name = AskText(name)
-            return !name.tokens.isEmpty && (name.contains(tokens) || AskText(tokens: tokens).contains(name.tokens))
-        }
-        if isSavedName && before != "in" { return nil }
-        // "Kensington Market" and "The Beaches" hold a kind: only after a word like "in" are they areas.
-        if !plain.kinds.isEmpty && !["in", "on", "at", "near", "around", "by"].contains(before) { return nil }
+        if saved.contains(where: { AskText(tokens: tokens).contains($0) }) && before != "in" { return nil }
+        // "Kensington Market" holds a kind, and "Northgate" may be part of "Northgate Diner": they are areas only after
+        // a word that says where.
+        let isUnclear = !plain.kinds.isEmpty || saved.contains { AskText(tokens: $0).contains(tokens) }
+        if isUnclear && !["in", "on", "at", "near", "around", "by"].contains(before) { return nil }
         return area.trimmingCharacters(in: .punctuationCharacters.union(.whitespaces))
     }
 }

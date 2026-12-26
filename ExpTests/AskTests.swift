@@ -282,6 +282,14 @@ struct AskQueryTests {
         #expect(Sample.query("markets in January", AskDraft(area: "January")) == AskQuery(kinds: [.market], dates: .month(1)))
     }
 
+    @Test func anAreaCanBePartOfASavedName() {
+        let places = Sample.places + [Sample.place("Northgate Diner", .restaurant, 700)]
+        for question in ["restaurants near Northgate", "restaurants around Northgate", "restaurants in Northgate"] {
+            #expect(Sample.query(question, AskDraft(area: "Northgate"), in: places) == AskQuery(kinds: [.restaurant], place: .area("Northgate")), "\(question)")
+        }
+        #expect(Sample.query("Do I have Northgate?", AskDraft(words: "Northgate", area: "Northgate"), in: places) == AskQuery(words: "Northgate"))
+    }
+
     @Test func aDayDoesntNarrowKindsThatHaveNone() {
         #expect(Sample.query("Which restaurants are open tonight?", AskDraft(subject: .hours)) == AskQuery(kinds: [.restaurant], asksWhatsOpen: true))
         #expect(Sample.query("somewhere to eat on Sunday") == AskQuery(kinds: [.restaurant, .cafe, .bakery]))
